@@ -1,5 +1,6 @@
 package wtf.raz.noctu.ui.settings
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import wtf.raz.noctu.AppContainer
+import wtf.raz.noctu.BuildConfig
 import wtf.raz.noctu.core.db.BookSourceType
 import wtf.raz.noctu.core.prefs.AppPreferences
 import wtf.raz.noctu.core.prefs.BundledFont
@@ -99,6 +102,8 @@ fun SettingsScreen(
     var showFontsDialog by remember { mutableStateOf(false) }
     var showStatusLineDialog by remember { mutableStateOf(false) }
     var showTapZoneDialog by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
 
     val linkedFolderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -315,6 +320,27 @@ fun SettingsScreen(
                     showDivider = false,
                 )
             }
+
+            // Section 4: About
+            Column {
+                SettingsSectionTitle("About")
+                SettingsRow(
+                    title = "Version",
+                    value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    onClick = {},
+                )
+                SettingsRow(
+                    title = "Privacy policy",
+                    value = "No data collected",
+                    onClick = { showPrivacyDialog = true },
+                )
+                SettingsRow(
+                    title = "Open-source licenses",
+                    value = "MIT · OFL · Apache 2.0",
+                    onClick = { showLicensesDialog = true },
+                    showDivider = false,
+                )
+            }
         }
     }
 
@@ -436,6 +462,25 @@ fun SettingsScreen(
                 scope.launch { container.appPreferences.update(transform) }
             },
             onDismiss = { showStatusLineDialog = false },
+        )
+    }
+
+    if (showPrivacyDialog) {
+        PrivacyPolicyDialog(
+            onViewOnline = {
+                val intent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://github.com/RazorSiM/noctu/blob/main/PRIVACY.md"),
+                )
+                runCatching { context.startActivity(intent) }
+            },
+            onDismiss = { showPrivacyDialog = false },
+        )
+    }
+
+    if (showLicensesDialog) {
+        LicensesDialog(
+            onDismiss = { showLicensesDialog = false },
         )
     }
 }
@@ -673,5 +718,99 @@ private fun statusSummary(prefs: AppPreferences): String {
         if (prefs.statusShowClock) add("Clock")
     }.joinToString(", ").ifEmpty {
         if (prefs.statusShowProgressBar) "Progress bar" else "Minimal"
+    }
+}
+
+@Composable
+private fun PrivacyPolicyDialog(
+    onViewOnline: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = NoctuTheme.colors
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
+                .background(colors.surface)
+                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
+                .padding(NoctuDimens.space5),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Privacy policy", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Noctu is an offline-first reader. It collects, stores, and shares zero personal data, analytics, telemetry, or crash reports.",
+                    style = NoctuTheme.typography.uiSmall,
+                    color = colors.ink,
+                )
+                Text(
+                    text = "EPUB files, reading progress, bookmarks, and preferences stay on your device. Optional OPDS catalog and kosync credentials are encrypted via Android Keystore.",
+                    style = NoctuTheme.typography.uiSmall,
+                    color = colors.inkMuted,
+                )
+                Text(
+                    text = "Network requests are made only to OPDS or kosync servers you explicitly configure.",
+                    style = NoctuTheme.typography.uiSmall,
+                    color = colors.inkMuted,
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                NoctuButton("View online", onViewOnline, tone = ButtonTone.GHOST, size = ButtonSize.SM)
+                Spacer(Modifier.width(8.dp))
+                NoctuButton("Close", onDismiss, tone = ButtonTone.PRIMARY, size = ButtonSize.SM)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LicensesDialog(
+    onDismiss: () -> Unit,
+) {
+    val colors = NoctuTheme.colors
+    val entries = listOf(
+        "Noctu" to "MIT License",
+        "Literata, Source Serif 4, DM Sans" to "SIL Open Font License 1.1",
+        "AndroidX, Jetpack Compose, Room, WorkManager" to "Apache License 2.0",
+        "Kotlin, kotlinx.coroutines, kotlinx.serialization" to "Apache License 2.0",
+        "OkHttp" to "Apache License 2.0",
+        "Jsoup" to "MIT License",
+    )
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
+                .background(colors.surface)
+                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
+                .padding(NoctuDimens.space5),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Open-source licenses", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                entries.forEach { (name, license) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(name, style = NoctuTheme.typography.uiSmall.copy(fontWeight = FontWeight.Medium), color = colors.inkStrong)
+                        Text(license, style = NoctuTheme.typography.uiMeta, color = colors.inkMuted)
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                NoctuButton("Close", onDismiss, tone = ButtonTone.PRIMARY, size = ButtonSize.SM)
+            }
+        }
     }
 }

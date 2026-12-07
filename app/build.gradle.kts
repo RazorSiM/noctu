@@ -22,12 +22,13 @@ val resolvedVersionCode: Int = providers.gradleProperty("versionCode").orNull?.t
 
 android {
     namespace = "wtf.raz.noctu"
-    compileSdk = 35
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "wtf.raz.noctu"
         minSdk = 30
-        targetSdk = 35
+        targetSdk = 36
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
     }

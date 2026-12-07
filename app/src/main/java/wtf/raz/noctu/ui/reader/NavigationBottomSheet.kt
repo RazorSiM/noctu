@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -76,8 +78,10 @@ fun NavigationBottomSheet(
 
     Column(
         modifier = modifier
+            .widthIn(max = 600.dp)
             .fillMaxWidth()
-            .heightIn(min = 420.dp, max = 700.dp)
+            .fillMaxHeight(0.82f)
+            .heightIn(max = 700.dp)
             .clip(sheetShape)
             .background(colors.surface)
             .border(1.dp, colors.border, sheetShape)

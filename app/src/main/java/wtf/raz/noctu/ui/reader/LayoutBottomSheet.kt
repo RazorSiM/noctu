@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -88,7 +89,9 @@ fun LayoutBottomSheet(
     val sheetShape = RoundedCornerShape(topStart = NoctuDimens.radiusLg, topEnd = NoctuDimens.radiusLg)
     Column(
         modifier = modifier
+            .widthIn(max = 560.dp)
             .fillMaxWidth()
+            .padding(top = 48.dp)
             .clip(sheetShape)
             .background(colors.surface)
             .border(1.dp, colors.border, sheetShape)
@@ -125,6 +128,7 @@ fun LayoutBottomSheet(
 
         Column(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),

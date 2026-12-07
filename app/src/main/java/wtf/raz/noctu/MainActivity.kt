@@ -12,7 +12,7 @@ import wtf.raz.noctu.ui.NoctuApp
 import wtf.raz.noctu.ui.reader.LocalVolumeKeyDispatcher
 import wtf.raz.noctu.ui.reader.VolumeKeyDispatcher
 
-/** Single portrait activity hosting Noctu's edge-to-edge OLED Compose root. */
+/** Single activity hosting Noctu's edge-to-edge OLED Compose root. */
 class MainActivity : ComponentActivity() {
     private val volumeKeyDispatcher = VolumeKeyDispatcher()
 

@@ -207,4 +207,54 @@ class ChapterPaginatorTest {
         )
         assertEquals(PageHitTester.HitResult.None, emptyTailHit)
     }
+
+    @Test
+    fun repaginatesAcrossPortraitLandscapeAndTabletViewportsPreservingLocation() {
+        val sampleSentence = "Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my purse. "
+        val blocks = buildList {
+            add(BookBlock.Heading(1, listOf(StyledRun("Chapter 1")), startCharOffset = 0))
+            var offset = 10
+            repeat(180) { idx ->
+                val text = sampleSentence.repeat(3)
+                add(
+                    BookBlock.Paragraph(
+                        runs = listOf(StyledRun(text)),
+                        firstAfterHeading = idx == 0,
+                        startCharOffset = offset,
+                    ),
+                )
+                offset += text.length + 1
+            }
+        }
+        val chapter = ParsedChapter(
+            spineIndex = 0,
+            href = "ch1.xhtml",
+            title = "Chapter 1",
+            blocks = blocks,
+            footnotesById = emptyMap(),
+            totalChars = blocks.last().startCharOffset + 250,
+        )
+        val prefs = LayoutPreferences(fontSizeSp = 18f)
+        val portrait = ViewportSpec(widthPx = 1080, heightPx = 2200, density = 2.625f, scaledDensity = 2.625f)
+        val landscape = ViewportSpec(widthPx = 2200, heightPx = 920, density = 2.625f, scaledDensity = 2.625f)
+        val tablet = ViewportSpec(widthPx = 1680, heightPx = 2200, density = 2.0f, scaledDensity = 2.0f)
+
+        val portraitPages = ChapterPaginator.paginate(chapter, prefs, OledWarmColors, portrait, Typeface.SERIF)
+        assertTrue("Expected multi-page portrait chapter", portraitPages.size >= 3)
+
+        val savedLocation = BookLocation(
+            chapterIndex = 0,
+            charOffset = portraitPages[portraitPages.size / 2].startCharOffset,
+        )
+
+        val landscapePages = ChapterPaginator.paginate(chapter, prefs, OledWarmColors, landscape, Typeface.SERIF)
+        assertTrue("Expected non-empty landscape pages", landscapePages.isNotEmpty())
+        val landscapeIdx = ChapterPaginator.findPageIndexForOffset(landscapePages, savedLocation.charOffset)
+        assertTrue(landscapePages[landscapeIdx].startCharOffset <= savedLocation.charOffset)
+
+        val tabletPages = ChapterPaginator.paginate(chapter, prefs, OledWarmColors, tablet, Typeface.SERIF)
+        assertTrue("Expected non-empty tablet pages", tabletPages.isNotEmpty())
+        val tabletIdx = ChapterPaginator.findPageIndexForOffset(tabletPages, savedLocation.charOffset)
+        assertTrue(tabletPages[tabletIdx].startCharOffset <= savedLocation.charOffset)
+    }
 }

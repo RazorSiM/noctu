@@ -2,8 +2,8 @@
 {
   android = {
     enable = true;
-    platforms.version = [ "35" ];
-    buildTools.version = [ "35.0.0" ];
+    platforms.version = [ "36" ];
+    buildTools.version = [ "36.0.0" ];
     emulator.enable = false;
     systemImages.enable = false;
     ndk.enable = false;
