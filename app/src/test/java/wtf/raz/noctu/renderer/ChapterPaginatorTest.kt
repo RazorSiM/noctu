@@ -1,0 +1,210 @@
+package wtf.raz.noctu.renderer
+
+import android.graphics.Typeface
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import wtf.raz.noctu.core.prefs.LayoutPreferences
+import wtf.raz.noctu.epub.BookBlock
+import wtf.raz.noctu.epub.LinkTarget
+import wtf.raz.noctu.epub.ParsedChapter
+import wtf.raz.noctu.epub.StyledRun
+import wtf.raz.noctu.ui.theme.OledWarmColors
+import kotlin.math.roundToInt
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ChapterPaginatorTest {
+    private val viewport = ViewportSpec(
+        widthPx = 900,
+        heightPx = 1200,
+        density = 2.625f,
+        scaledDensity = 2.625f,
+    )
+
+    @Test
+    fun paginatesWithoutVerticalLineClippingAndPreservesOffsetOnFontChange() {
+        val sampleSentence = "Whenever I find myself growing grim about the mouth; whenever it is a damp, drizzly November in my soul. "
+        val blocks = buildList {
+            add(BookBlock.Heading(1, listOf(StyledRun("Loomings")), startCharOffset = 0))
+            var offset = 9
+            repeat(120) { idx ->
+                val text = sampleSentence.repeat(3)
+                add(
+                    BookBlock.Paragraph(
+                        runs = listOf(StyledRun(text)),
+                        firstAfterHeading = idx == 0,
+                        startCharOffset = offset,
+                    ),
+                )
+                offset += text.length + 1
+            }
+        }
+        val chapter = ParsedChapter(
+            spineIndex = 0,
+            href = "ch1.xhtml",
+            title = "Loomings",
+            blocks = blocks,
+            footnotesById = emptyMap(),
+            totalChars = blocks.last().startCharOffset + 320,
+        )
+
+        val defaultPrefs = LayoutPreferences(fontSizeSp = 18f)
+        val pagesSmall = ChapterPaginator.paginate(chapter, defaultPrefs, OledWarmColors, viewport, Typeface.SERIF)
+        assertTrue("Expected multi-page chapter", pagesSmall.size >= 2)
+
+        val contentHeightPx = viewport.heightPx - 2 * (defaultPrefs.verticalMarginDp * viewport.density).roundToInt()
+        for (page in pagesSmall) {
+            for (element in page.elements) {
+                if (element is PageElement.TextSlice) {
+                    assertTrue(
+                        "Line bottom ${element.topPx + element.heightPx} exceeded $contentHeightPx",
+                        element.topPx + element.heightPx <= contentHeightPx + 0.5f,
+                    )
+                }
+            }
+        }
+
+        val midOffset = pagesSmall[pagesSmall.size / 2].startCharOffset
+        val largerPrefs = defaultPrefs.copy(fontSizeSp = 24f, verticalMarginDp = 150)
+        val pagesLarge = ChapterPaginator.paginate(chapter, largerPrefs, OledWarmColors, viewport, Typeface.SERIF)
+        val restoredIndex = ChapterPaginator.findPageIndexForOffset(pagesLarge, midOffset)
+        assertTrue(pagesLarge.size > pagesSmall.size)
+        assertTrue(pagesLarge[restoredIndex].startCharOffset <= midOffset)
+    }
+
+    @Test
+    fun hitTesterDetectsImageFootnoteAndWordTargets() {
+        val chapter = ParsedChapter(
+            spineIndex = 0,
+            href = "ch1.xhtml",
+            title = "Notes",
+            blocks = listOf(
+                BookBlock.Paragraph(
+                    runs = listOf(
+                        StyledRun("Ishmael"),
+                        StyledRun(
+                            text = "1",
+                            superscript = true,
+                            linkTarget = LinkTarget.Footnote("ch1.xhtml", "fn1"),
+                        ),
+                        StyledRun(" sailed outward."),
+                    ),
+                    firstAfterHeading = true,
+                    startCharOffset = 0,
+                ),
+                BookBlock.ImageBlock(href = "images/ship.png", alt = "Whaling ship", startCharOffset = 25),
+            ),
+            footnotesById = mapOf("fn1" to "A maritime term."),
+            totalChars = 26,
+        )
+
+        val prefs = LayoutPreferences()
+        val pages = ChapterPaginator.paginate(chapter, prefs, OledWarmColors, viewport, Typeface.SERIF)
+        val page = pages.first()
+        val hMargin = prefs.horizontalMarginDp * viewport.density
+        val vMargin = prefs.verticalMarginDp * viewport.density
+
+        val img = page.elements.filterIsInstance<PageElement.ImageSlice>().first()
+        val imgHit = PageHitTester.hitTest(
+            page = page,
+            xPx = hMargin + img.leftPx + img.widthPx / 2f,
+            yPx = vMargin + img.topPx + img.heightPx / 2f,
+            horizontalMarginPx = hMargin,
+            verticalMarginPx = vMargin,
+        )
+        assertEquals(PageHitTester.HitResult.ImageHit("images/ship.png", "Whaling ship"), imgHit)
+
+        val textSlice = page.elements.filterIsInstance<PageElement.TextSlice>().first()
+        val wordHit = PageHitTester.hitTest(
+            page = page,
+            xPx = hMargin + 12f,
+            yPx = vMargin + textSlice.topPx + textSlice.heightPx / 2f,
+            horizontalMarginPx = hMargin,
+            verticalMarginPx = vMargin,
+        )
+        assertTrue(wordHit is PageHitTester.HitResult.WordHit || wordHit is PageHitTester.HitResult.FootnoteHit)
+    }
+
+    @Test
+    fun pageCacheEvictsOldestBeyondThreeEntriesAndLocationMapsRoundTrip() {
+        val cache = ChapterPageCache(maxEntries = 3)
+        val prefs = LayoutPreferences()
+        repeat(4) { idx ->
+            cache.put(
+                ChapterPageCache.Key("book-1", idx, prefs, viewport),
+                listOf(RenderedPage(idx, 0, 1, 0, 10, emptyList())),
+            )
+        }
+        assertEquals(3, cache.size())
+        assertNull(cache.get(ChapterPageCache.Key("book-1", 0, prefs, viewport)))
+
+        val counts = listOf(1000, 2000, 1000)
+        val pct = KoSyncLocationMapper.toPercentage(BookLocation(1, 1000), counts)
+        assertEquals(0.5f, pct, 0.001f)
+
+        val roundTrip = KoSyncLocationMapper.fromRemoteProgress("/body/DocFragment[2]/body/p[4]/text().10", pct, counts)
+        assertEquals(1, roundTrip.chapterIndex)
+        assertEquals(1000, roundTrip.charOffset)
+    }
+
+    @Test
+    fun multiPageListHasMonotonicOffsetsAndEmptyLineTailReturnsNone() {
+        val listItems = (1..80).map { idx ->
+            listOf(StyledRun("List item number $idx with enough text to span across multiple pages cleanly."))
+        }
+        val chapter = ParsedChapter(
+            spineIndex = 0,
+            href = "list.xhtml",
+            title = "List",
+            blocks = listOf(
+                BookBlock.Paragraph(
+                    runs = listOf(
+                        StyledRun("Hi"),
+                        StyledRun(
+                            text = "1",
+                            superscript = true,
+                            linkTarget = LinkTarget.Footnote("list.xhtml", "fn1"),
+                        ),
+                    ),
+                    startCharOffset = 0,
+                ),
+                BookBlock.ListBlock(
+                    items = listItems,
+                    ordered = true,
+                    startCharOffset = 4,
+                ),
+            ),
+            footnotesById = mapOf("fn1" to "Short note"),
+            totalChars = 6500,
+        )
+        val prefs = LayoutPreferences(fontSizeSp = 22f)
+        val pages = ChapterPaginator.paginate(chapter, prefs, OledWarmColors, viewport, Typeface.SERIF)
+        assertTrue("Expected multi-page list", pages.size >= 3)
+        for (i in 1 until pages.size) {
+            assertTrue(
+                "Expected monotonic startCharOffset at page $i",
+                pages[i].startCharOffset >= pages[i - 1].startCharOffset,
+            )
+        }
+        val midOffset = pages[pages.size / 2].startCharOffset
+        assertEquals(pages.size / 2, ChapterPaginator.findPageIndexForOffset(pages, midOffset))
+
+        val firstPage = pages.first()
+        val firstSlice = firstPage.elements.filterIsInstance<PageElement.TextSlice>().first()
+        val hMargin = prefs.horizontalMarginDp * viewport.density
+        val vMargin = prefs.verticalMarginDp * viewport.density
+        val emptyTailHit = PageHitTester.hitTest(
+            page = firstPage,
+            xPx = viewport.widthPx - hMargin - 4f,
+            yPx = vMargin + firstSlice.topPx + 10f,
+            horizontalMarginPx = hMargin,
+            verticalMarginPx = vMargin,
+        )
+        assertEquals(PageHitTester.HitResult.None, emptyTailHit)
+    }
+}

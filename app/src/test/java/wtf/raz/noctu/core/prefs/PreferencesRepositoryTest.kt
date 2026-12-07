@@ -1,0 +1,91 @@
+package wtf.raz.noctu.core.prefs
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import wtf.raz.noctu.ui.theme.ReadingTheme
+
+class PreferencesRepositoryTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var testScope: CoroutineScope
+
+    @Before
+    fun setUp() {
+        testScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+
+    @After
+    fun tearDown() {
+        testScope.cancel()
+    }
+
+    @Test
+    fun layoutPreferencesPersistUpdatesAndResetDefaults() = runBlocking {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = testScope,
+            produceFile = { tempFolder.newFile("layout.preferences_pb") },
+        )
+        val repo = LayoutPreferencesRepository(dataStore)
+
+        val defaults = repo.preferences.first()
+        assertEquals(ReadingTheme.OLED_WARM, defaults.theme)
+        assertEquals(18f, defaults.fontSizeSp)
+
+        repo.update {
+            it.copy(
+                theme = ReadingTheme.SEPIA,
+                fontSizeSp = 21f,
+                alignment = TextAlignment.LEFT,
+                publisherIndents = false,
+            )
+        }
+        val updated = repo.preferences.first()
+        assertEquals(ReadingTheme.SEPIA, updated.theme)
+        assertEquals(21f, updated.fontSizeSp)
+        assertEquals(TextAlignment.LEFT, updated.alignment)
+        assertFalse(updated.publisherIndents)
+
+        repo.resetDefaults()
+        assertEquals(defaults, repo.preferences.first())
+    }
+
+    @Test
+    fun appPreferencesPersistStatusAndKoSyncSettings() = runBlocking {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = testScope,
+            produceFile = { tempFolder.newFile("app.preferences_pb") },
+        )
+        val repo = AppPreferencesRepository(dataStore)
+
+        val initial = repo.preferences.first()
+        assertTrue(initial.statusLineVisible)
+        assertEquals(TapZonePreset.RIGHT_HANDED, initial.tapZonePreset)
+        assertEquals(KoSyncHashMode.PARTIAL_MD5, initial.koSyncHashMode)
+
+        repo.update {
+            it.copy(
+                tapZonePreset = TapZonePreset.LEFT_HANDED,
+                koSyncServerUrl = "https://sync.home.arpa",
+                koSyncAutoJumpRemoteAhead = true,
+            )
+        }
+        val updated = repo.preferences.first()
+        assertEquals(TapZonePreset.LEFT_HANDED, updated.tapZonePreset)
+        assertEquals("https://sync.home.arpa", updated.koSyncServerUrl)
+        assertTrue(updated.koSyncAutoJumpRemoteAhead)
+    }
+}
