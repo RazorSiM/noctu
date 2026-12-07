@@ -3,8 +3,26 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "CHANGELOG.md"
+      - "LICENSE"
+      - "PRIVACY.md"
+      - "README.md"
+      - "docs/**"
+      - "version.txt"
+      - ".release-please-manifest.json"
+      - "release-please-config.json"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "CHANGELOG.md"
+      - "LICENSE"
+      - "PRIVACY.md"
+      - "README.md"
+      - "docs/**"
+      - "version.txt"
+      - ".release-please-manifest.json"
+      - "release-please-config.json"
 
 concurrency:
   group: ci-${{ github.ref }}

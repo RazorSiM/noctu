@@ -80,7 +80,7 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/release.keystore"
             {
               echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore"
               echo "ANDROID_KEYSTORE_PASSWORD=${KEYSTORE_PASS}"
