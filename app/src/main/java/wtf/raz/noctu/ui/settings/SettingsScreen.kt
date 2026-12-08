@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -63,8 +62,10 @@ import wtf.raz.noctu.ui.components.ButtonSize
 import wtf.raz.noctu.ui.components.ButtonTone
 import wtf.raz.noctu.ui.components.NoctuButton
 import wtf.raz.noctu.ui.components.NoctuIcons
+import wtf.raz.noctu.ui.components.NoctuSheetOverlay
 import wtf.raz.noctu.ui.components.NoctuTextField
 import wtf.raz.noctu.ui.components.SettingsRow
+import wtf.raz.noctu.ui.components.StatusLine
 import wtf.raz.noctu.ui.components.SyncBadge
 import wtf.raz.noctu.ui.components.SyncBadgeState
 import wtf.raz.noctu.ui.components.ToggleRow
@@ -190,7 +191,7 @@ fun SettingsScreen(
                 val defaultBadge = if (appPrefs.koSyncServerUrl.isBlank()) {
                     SyncBadgeState.OFFLINE to "Tap to configure"
                 } else {
-                    SyncBadgeState.SYNCED to "Configured · ${appPrefs.koSyncDeviceName}"
+                    SyncBadgeState.SYNCED to "Configured  ${appPrefs.koSyncDeviceName}"
                 }
                 val badge = testStatus ?: defaultBadge
 
@@ -230,7 +231,7 @@ fun SettingsScreen(
                                 try {
                                     val result = container.koSyncCoordinator.testConnection()
                                     testStatus = if (result.isSuccess) {
-                                        SyncBadgeState.SYNCED to "Connected · ${appPrefs.koSyncDeviceName}"
+                                        SyncBadgeState.SYNCED to "Connected  ${appPrefs.koSyncDeviceName}"
                                     } else {
                                         SyncBadgeState.CONFLICT to (result.exceptionOrNull()?.message ?: "Auth failed")
                                     }
@@ -274,7 +275,7 @@ fun SettingsScreen(
                 val folderSummary = if (appPrefs.linkedFolderUri.isNullOrBlank()) {
                     "None"
                 } else {
-                    "Linked · $linkedCount books"
+                    "Linked  $linkedCount books"
                 }
                 SettingsRow(
                     title = "Linked folder",
@@ -328,6 +329,7 @@ fun SettingsScreen(
                     title = "Version",
                     value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     onClick = {},
+                    showChevron = false,
                 )
                 SettingsRow(
                     title = "Privacy policy",
@@ -489,8 +491,8 @@ fun SettingsScreen(
 private fun SettingsSectionTitle(title: String) {
     Text(
         text = title,
-        style = NoctuTheme.typography.uiSmall.copy(fontWeight = FontWeight.Medium),
-        color = NoctuTheme.colors.accent,
+        style = NoctuTheme.typography.uiMeta.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+        color = NoctuTheme.colors.inkMuted,
         modifier = Modifier.padding(bottom = 6.dp),
     )
 }
@@ -509,31 +511,31 @@ private fun KoSyncConfigDialog(
     var pass by remember { mutableStateOf("") }
     var device by remember { mutableStateOf(initialDevice) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Sync server (kosync)", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
-            NoctuTextField(url, { url = it }, "https://sync.home.arpa")
-            NoctuTextField(user, { user = it }, "Username")
-            NoctuTextField(pass, { pass = it }, "Password (leave blank to keep)", isPassword = true)
-            NoctuTextField(device, { device = it }, "Device name")
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                NoctuButton("Cancel", onDismiss, tone = ButtonTone.GHOST, size = ButtonSize.SM)
-                Spacer(Modifier.width(8.dp))
-                NoctuButton(
-                    label = "Save",
-                    onClick = { onSave(url, user, pass, device) },
-                    tone = ButtonTone.PRIMARY,
-                    size = ButtonSize.SM,
-                )
-            }
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Text("Sync server (kosync)", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
+        Spacer(Modifier.height(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            NoctuTextField(url, { url = it }, "https://sync.home.arpa", label = "Server URL")
+            NoctuTextField(user, { user = it }, "Username", label = "Username")
+            NoctuTextField(
+                pass,
+                { pass = it },
+                "Leave blank to keep current",
+                label = "Password",
+                isPassword = true,
+            )
+            NoctuTextField(device, { device = it }, "Pixel 11 Pro XL", label = "Device name")
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            NoctuButton("Cancel", onDismiss, tone = ButtonTone.GHOST, size = ButtonSize.MD)
+            Spacer(Modifier.width(8.dp))
+            NoctuButton(
+                label = "Save",
+                onClick = { onSave(url, user, pass, device) },
+                tone = ButtonTone.PRIMARY,
+                size = ButtonSize.MD,
+            )
         }
     }
 }
@@ -547,39 +549,37 @@ private fun <T> OptionPickerDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = NoctuTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(title, style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
-            Spacer(Modifier.height(4.dp))
-            options.forEach { (value, label) ->
-                val isSelected = value == selected
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(NoctuDimens.radiusSm))
-                        .background(if (isSelected) colors.accentDim else colors.surfaceRaised)
-                        .border(
-                            1.dp,
-                            if (isSelected) colors.accent else colors.border,
-                            RoundedCornerShape(NoctuDimens.radiusSm),
-                        )
-                        .clickable { onSelect(value) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
-                    Text(
-                        text = label,
-                        style = NoctuTheme.typography.uiBase,
-                        color = if (isSelected) colors.accent else colors.inkStrong,
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Text(title, style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
+        Spacer(Modifier.height(8.dp))
+        options.forEachIndexed { idx, (value, label) ->
+            val isSelected = value == selected
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(value) }
+                    .padding(vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = label,
+                    style = NoctuTheme.typography.uiBase.copy(
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = if (isSelected) colors.inkStrong else colors.ink,
+                )
+                if (isSelected) {
+                    Icon(
+                        imageVector = NoctuIcons.Check,
+                        contentDescription = "Selected",
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
+            }
+            if (idx < options.lastIndex) {
+                HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
             }
         }
     }
@@ -594,24 +594,18 @@ private fun LinkedFolderDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = NoctuTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Linked folder", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
-            Text(
-                text = linkedUri ?: "No folder linked yet. Pick a Syncthing or local EPUB folder.",
-                style = NoctuTheme.typography.uiMeta,
-                color = colors.inkMuted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Text("Linked folder", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = linkedUri ?: "No folder linked yet. Pick a Syncthing or local EPUB folder.",
+            style = NoctuTheme.typography.uiMeta.copy(fontSize = 12.sp),
+            color = colors.inkMuted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(16.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             NoctuButton("Choose folder", onPickFolder, tone = ButtonTone.PRIMARY, modifier = Modifier.fillMaxWidth())
             if (!linkedUri.isNullOrBlank()) {
                 NoctuButton("Rescan now", onRescan, tone = ButtonTone.SECONDARY, modifier = Modifier.fillMaxWidth())
@@ -629,46 +623,49 @@ private fun CustomFontsDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = NoctuTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Custom fonts", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
-            if (fonts.isEmpty()) {
-                Text(
-                    text = "No custom fonts installed. Import .ttf or .otf files.",
-                    style = NoctuTheme.typography.uiSmall,
-                    color = colors.inkMuted,
-                )
-            } else {
-                fonts.forEach { file ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(file.name, style = NoctuTheme.typography.uiSmall, color = colors.ink)
-                        Icon(
-                            imageVector = NoctuIcons.Close,
-                            contentDescription = "Delete font",
-                            tint = colors.inkMuted,
-                            modifier = Modifier.size(16.dp).clickable { onDelete(file) },
-                        )
-                    }
+            Text(
+                text = "Close",
+                style = NoctuTheme.typography.uiSmall,
+                color = colors.inkMuted,
+                modifier = Modifier.clickable(onClick = onDismiss),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        if (fonts.isEmpty()) {
+            Text(
+                text = "No custom fonts installed. Import .ttf or .otf files.",
+                style = NoctuTheme.typography.uiSmall,
+                color = colors.inkMuted,
+            )
+        } else {
+            fonts.forEachIndexed { idx, file ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(file.name, style = NoctuTheme.typography.uiBase, color = colors.inkStrong)
+                    Icon(
+                        imageVector = NoctuIcons.Close,
+                        contentDescription = "Delete font",
+                        tint = colors.inkMuted,
+                        modifier = Modifier.size(16.dp).clickable { onDelete(file) },
+                    )
+                }
+                if (idx < fonts.lastIndex) {
+                    HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                NoctuButton("Close", onDismiss, tone = ButtonTone.GHOST, size = ButtonSize.SM)
-                Spacer(Modifier.width(8.dp))
-                NoctuButton("Import font", onImport, tone = ButtonTone.PRIMARY, size = ButtonSize.SM)
-            }
         }
+        Spacer(Modifier.height(16.dp))
+        NoctuButton("Import font", onImport, tone = ButtonTone.PRIMARY, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -679,33 +676,63 @@ private fun StatusLineConfigDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = NoctuTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Status line", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
-            Spacer(Modifier.height(8.dp))
-            ToggleRow("Show status line", prefs.statusLineVisible, { v -> onUpdate { it.copy(statusLineVisible = v) } })
-            ToggleRow("Chapter pages left", prefs.statusShowChapterLeft, { v -> onUpdate { it.copy(statusShowChapterLeft = v) } })
-            ToggleRow("Book page & %", prefs.statusShowBookProgress, { v -> onUpdate { it.copy(statusShowBookProgress = v) } })
-            ToggleRow("Battery level", prefs.statusShowBattery, { v -> onUpdate { it.copy(statusShowBattery = v) } })
-            ToggleRow("Clock", prefs.statusShowClock, { v -> onUpdate { it.copy(statusShowClock = v) } })
-            ToggleRow(
-                "1px progress hairline",
-                prefs.statusShowProgressBar,
-                { v -> onUpdate { it.copy(statusShowProgressBar = v) } },
-                showDivider = false,
+            Text(
+                text = "Done",
+                style = NoctuTheme.typography.uiSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                color = colors.accent,
+                modifier = Modifier.clickable(onClick = onDismiss),
             )
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                NoctuButton("Done", onDismiss, tone = ButtonTone.PRIMARY, size = ButtonSize.SM)
+        }
+        Spacer(Modifier.height(12.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(NoctuDimens.radiusSm))
+                .background(colors.ground)
+                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusSm))
+                .padding(top = 12.dp),
+        ) {
+            if (prefs.statusLineVisible) {
+                StatusLine(
+                    chapterText = if (prefs.statusShowChapterLeft) "6 left in ch." else "",
+                    bookText = if (prefs.statusShowBookProgress) "142 / 380   37%" else "",
+                    metaText = buildList {
+                        if (prefs.statusShowBattery) add("84%")
+                        if (prefs.statusShowClock) add("22:14")
+                    }.joinToString("  "),
+                    progressFraction = 0.37f,
+                    showProgressBar = prefs.statusShowProgressBar,
+                )
+            } else {
+                Text(
+                    text = "Status line hidden",
+                    style = NoctuTheme.typography.uiMeta,
+                    color = colors.inkStatus,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
             }
         }
+        Spacer(Modifier.height(10.dp))
+
+        ToggleRow("Show status line", prefs.statusLineVisible, { v -> onUpdate { it.copy(statusLineVisible = v) } })
+        ToggleRow("Chapter pages left", prefs.statusShowChapterLeft, { v -> onUpdate { it.copy(statusShowChapterLeft = v) } })
+        ToggleRow("Book page and percentage", prefs.statusShowBookProgress, { v -> onUpdate { it.copy(statusShowBookProgress = v) } })
+        ToggleRow("Battery level", prefs.statusShowBattery, { v -> onUpdate { it.copy(statusShowBattery = v) } })
+        ToggleRow("Clock", prefs.statusShowClock, { v -> onUpdate { it.copy(statusShowClock = v) } })
+        ToggleRow(
+            "Progress hairline",
+            prefs.statusShowProgressBar,
+            { v -> onUpdate { it.copy(statusShowProgressBar = v) } },
+            showDivider = false,
+        )
     }
 }
 
@@ -727,45 +754,37 @@ private fun PrivacyPolicyDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = NoctuTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Text("Privacy policy", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
+        Spacer(Modifier.height(10.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Privacy policy", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Noctu is an offline-first reader. It collects, stores, and shares zero personal data, analytics, telemetry, or crash reports.",
-                    style = NoctuTheme.typography.uiSmall,
-                    color = colors.ink,
-                )
-                Text(
-                    text = "EPUB files, reading progress, bookmarks, and preferences stay on your device. Optional OPDS catalog and kosync credentials are encrypted via Android Keystore.",
-                    style = NoctuTheme.typography.uiSmall,
-                    color = colors.inkMuted,
-                )
-                Text(
-                    text = "Network requests are made only to OPDS or kosync servers you explicitly configure.",
-                    style = NoctuTheme.typography.uiSmall,
-                    color = colors.inkMuted,
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                NoctuButton("View online", onViewOnline, tone = ButtonTone.GHOST, size = ButtonSize.SM)
-                Spacer(Modifier.width(8.dp))
-                NoctuButton("Close", onDismiss, tone = ButtonTone.PRIMARY, size = ButtonSize.SM)
-            }
+            Text(
+                text = "Noctu is an offline-first reader. It collects, stores, and shares zero personal data, analytics, telemetry, or crash reports.",
+                style = NoctuTheme.typography.uiSmall,
+                color = colors.ink,
+            )
+            Text(
+                text = "EPUB files, reading progress, bookmarks, and preferences stay on your device. Optional OPDS catalog and kosync credentials are encrypted via Android Keystore.",
+                style = NoctuTheme.typography.uiSmall,
+                color = colors.inkMuted,
+            )
+            Text(
+                text = "Network requests are made only to OPDS or kosync servers you explicitly configure.",
+                style = NoctuTheme.typography.uiSmall,
+                color = colors.inkMuted,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            NoctuButton("View online", onViewOnline, tone = ButtonTone.GHOST, size = ButtonSize.MD)
+            Spacer(Modifier.width(8.dp))
+            NoctuButton("Close", onDismiss, tone = ButtonTone.PRIMARY, size = ButtonSize.MD)
         }
     }
 }
@@ -783,34 +802,26 @@ private fun LicensesDialog(
         "OkHttp" to "Apache License 2.0",
         "Jsoup" to "MIT License",
     )
-    Dialog(onDismissRequest = onDismiss) {
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Text("Open-source licenses", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
+        Spacer(Modifier.height(10.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Open-source licenses", style = NoctuTheme.typography.sheetTitle, color = colors.inkStrong)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                entries.forEach { (name, license) ->
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(name, style = NoctuTheme.typography.uiSmall.copy(fontWeight = FontWeight.Medium), color = colors.inkStrong)
-                        Text(license, style = NoctuTheme.typography.uiMeta, color = colors.inkMuted)
-                    }
+            entries.forEach { (name, license) ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(name, style = NoctuTheme.typography.uiSmall.copy(fontWeight = FontWeight.Medium), color = colors.inkStrong)
+                    Text(license, style = NoctuTheme.typography.uiMeta, color = colors.inkMuted)
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                NoctuButton("Close", onDismiss, tone = ButtonTone.PRIMARY, size = ButtonSize.SM)
-            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            NoctuButton("Close", onDismiss, tone = ButtonTone.PRIMARY, size = ButtonSize.MD)
         }
     }
 }

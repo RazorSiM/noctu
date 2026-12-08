@@ -46,9 +46,8 @@ fun BookRow(
     val colors = NoctuTheme.colors
     val typography = NoctuTheme.typography
     val progressColor = when (status) {
-        BookRowStatus.READING -> colors.accent
-        BookRowStatus.UNREAD -> colors.inkMuted
         BookRowStatus.FINISHED -> colors.ok
+        BookRowStatus.READING, BookRowStatus.UNREAD -> colors.inkMuted
     }
     val clampedProgress = progressFraction.coerceIn(0f, 1f)
 
@@ -72,6 +71,8 @@ fun BookRow(
                 title = title,
                 coverBitmap = coverBitmap,
                 tone = coverTone,
+                width = 46.dp,
+                height = 69.dp,
             )
 
             Column(
@@ -80,14 +81,14 @@ fun BookRow(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
                         text = title,
                         style = typography.bookTitle,
                         color = colors.inkStrong,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -120,21 +121,23 @@ fun BookRow(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(NoctuDimens.radiusPill))
-                        .background(colors.surfaceRaised),
-                ) {
-                    if (clampedProgress > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(clampedProgress)
-                                .height(2.dp)
-                                .background(if (status == BookRowStatus.FINISHED) colors.ok else colors.accent),
-                        )
+                if (status != BookRowStatus.UNREAD) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(NoctuDimens.radiusPill))
+                            .background(colors.surfaceRaised),
+                    ) {
+                        if (clampedProgress > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(clampedProgress)
+                                    .height(2.dp)
+                                    .background(if (status == BookRowStatus.FINISHED) colors.ok else colors.accent),
+                            )
+                        }
                     }
                 }
             }

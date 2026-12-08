@@ -28,6 +28,13 @@ enum class LibraryFilter(val label: String) {
     FINISHED("Finished"),
 }
 
+enum class LibrarySort(val label: String) {
+    RECENTLY_READ("Recently read"),
+    TITLE("Title"),
+    AUTHOR("Author"),
+    PROGRESS("Progress"),
+}
+
 data class LibraryCounts(
     val all: Int = 0,
     val reading: Int = 0,
@@ -44,10 +51,14 @@ class LibraryRepository(
     private val bookDao: BookDao = database.bookDao()
     private val scanMutex = Mutex()
 
-    fun observeBooks(filter: LibraryFilter, query: String): Flow<List<BookEntity>> {
+    fun observeBooks(
+        filter: LibraryFilter,
+        query: String,
+        sort: LibrarySort = LibrarySort.RECENTLY_READ,
+    ): Flow<List<BookEntity>> {
         val trimmed = query.trim()
         return bookDao.observeVisibleBooks().map { books ->
-            books.filter { book ->
+            val filtered = books.filter { book ->
                 val matchesFilter = when (filter) {
                     LibraryFilter.ALL -> true
                     LibraryFilter.READING -> book.status == BookStatus.READING
@@ -59,6 +70,37 @@ class LibraryRepository(
                     book.author.contains(trimmed, ignoreCase = true)
                 matchesFilter && matchesQuery
             }
+            when (sort) {
+                LibrarySort.RECENTLY_READ -> filtered
+                LibrarySort.TITLE -> filtered.sortedBy { it.title.lowercase() }
+                LibrarySort.AUTHOR -> filtered.sortedWith(compareBy({ it.author.lowercase() }, { it.title.lowercase() }))
+                LibrarySort.PROGRESS -> filtered.sortedWith(
+                    compareByDescending<BookEntity> { it.progressPercent }.thenBy { it.title.lowercase() },
+                )
+            }
+        }
+    }
+
+    suspend fun setBookFinished(book: BookEntity, finished: Boolean) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (finished) {
+            bookDao.updateProgress(
+                bookId = book.id,
+                chapterIndex = book.currentChapterIndex,
+                charOffset = book.currentCharOffset,
+                progressPercent = 1f,
+                status = BookStatus.FINISHED,
+                lastReadAt = now,
+            )
+        } else {
+            bookDao.updateProgress(
+                bookId = book.id,
+                chapterIndex = 0,
+                charOffset = 0,
+                progressPercent = 0f,
+                status = BookStatus.UNREAD,
+                lastReadAt = book.lastReadAt ?: now,
+            )
         }
     }
 

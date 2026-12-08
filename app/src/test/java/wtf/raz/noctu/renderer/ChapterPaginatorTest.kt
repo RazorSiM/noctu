@@ -1,6 +1,7 @@
 package wtf.raz.noctu.renderer
 
 import android.graphics.Typeface
+import android.text.TextPaint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -256,5 +257,63 @@ class ChapterPaginatorTest {
         assertTrue("Expected non-empty tablet pages", tabletPages.isNotEmpty())
         val tabletIdx = ChapterPaginator.findPageIndexForOffset(tabletPages, savedLocation.charOffset)
         assertTrue(tabletPages[tabletIdx].startCharOffset <= savedLocation.charOffset)
+    }
+
+    @Test
+    fun emNormalizedLineSpacingMatchesTargetRatio() {
+        val paint = TextPaint().apply {
+            typeface = Typeface.SERIF
+            textSize = 48f
+        }
+        val fm = paint.fontMetricsInt
+        val naturalLinePx = (fm.descent - fm.ascent + fm.leading).coerceAtLeast(1)
+        val multiplier = ChapterPaginator.computeNormalizedLineSpacingMultiplier(paint, 1.45f)
+        val effectiveLinePx = naturalLinePx * multiplier
+        assertEquals(48f * 1.45f, effectiveLinePx, 0.5f)
+    }
+
+    @Test
+    fun orphanHeadingMovesToNextPage() {
+        val fillerParagraph = "Call me Ishmael. Some years ago—never mind how long precisely. ".repeat(14)
+        val chapter = ParsedChapter(
+            spineIndex = 0,
+            href = "ch1.xhtml",
+            title = "Loomings",
+            blocks = listOf(
+                BookBlock.Paragraph(
+                    runs = listOf(StyledRun(fillerParagraph)),
+                    firstAfterHeading = true,
+                    startCharOffset = 0,
+                ),
+                BookBlock.Heading(
+                    level = 1,
+                    runs = listOf(StyledRun("Chapter II")),
+                    startCharOffset = fillerParagraph.length,
+                ),
+                BookBlock.Paragraph(
+                    runs = listOf(StyledRun("Following prose after the heading.")),
+                    firstAfterHeading = true,
+                    startCharOffset = fillerParagraph.length + 10,
+                ),
+            ),
+            footnotesById = emptyMap(),
+            totalChars = fillerParagraph.length + 50,
+        )
+
+        val prefs = LayoutPreferences(fontSizeSp = 18f, lineSpacing = 1.45f)
+        // Find a viewport height where the first paragraph fills ~90% of page 1 so a heading would be orphaned.
+        val probeViewport = ViewportSpec(widthPx = 900, heightPx = 2400, density = 2.625f, scaledDensity = 2.625f)
+        val probePages = ChapterPaginator.paginate(chapter, prefs, OledWarmColors, probeViewport, Typeface.SERIF)
+        val firstParaSlice = probePages.first().elements.filterIsInstance<PageElement.TextSlice>().first()
+        val vMarginPx = (prefs.verticalMarginDp * probeViewport.density).roundToInt()
+        val tightHeight = (firstParaSlice.topPx + firstParaSlice.heightPx + 2 * vMarginPx + 60f).roundToInt()
+
+        val tightViewport = probeViewport.copy(heightPx = tightHeight)
+        val pages = ChapterPaginator.paginate(chapter, prefs, OledWarmColors, tightViewport, Typeface.SERIF)
+        assertTrue("Expected heading + following paragraph to move onto page 2", pages.size >= 2)
+        val page2Text = pages[1].elements.filterIsInstance<PageElement.TextSlice>()
+            .joinToString(" ") { it.layout.text.toString() }
+        assertTrue("Expected Chapter II on page 2", page2Text.contains("Chapter II"))
+        assertTrue("Expected following prose on page 2", page2Text.contains("Following prose"))
     }
 }

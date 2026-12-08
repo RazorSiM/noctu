@@ -1,5 +1,6 @@
 package wtf.raz.noctu.ui.catalogs
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +31,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,12 +42,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -73,9 +77,10 @@ import wtf.raz.noctu.ui.components.ButtonTone
 import wtf.raz.noctu.ui.components.CatalogBookRow
 import wtf.raz.noctu.ui.components.CatalogRowAction
 import wtf.raz.noctu.ui.components.ClothboundCover
+import wtf.raz.noctu.ui.components.EditorialTabItem
 import wtf.raz.noctu.ui.components.NoctuButton
-import wtf.raz.noctu.ui.components.NoctuFilterChip
 import wtf.raz.noctu.ui.components.NoctuIcons
+import wtf.raz.noctu.ui.components.NoctuSheetOverlay
 import wtf.raz.noctu.ui.components.NoctuTab
 import wtf.raz.noctu.ui.components.NoctuTextField
 import wtf.raz.noctu.ui.components.consumeClicks
@@ -131,8 +136,9 @@ fun CatalogsScreen(
     var isLoadingFeed by remember { mutableStateOf(false) }
     var feedError by remember { mutableStateOf<String?>(null) }
     var selectedEntry by remember { mutableStateOf<OpdsBookEntry?>(null) }
-    var showServerDialog by remember { mutableStateOf(false) }
-    var showAddCatalogDialog by remember { mutableStateOf(false) }
+    var showServerSheet by remember { mutableStateOf(false) }
+    var showAddCatalogSheet by remember { mutableStateOf(false) }
+    val coverCache = remember(activeCatalog?.id) { mutableStateMapOf<String, ImageBitmap>() }
 
     val currentFeedUrl = urlStack.lastOrNull()
 
@@ -219,20 +225,36 @@ fun CatalogsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = activeCatalog?.name ?: "Catalogs",
-                        style = typography.sheetTitle.copy(fontSize = 22.sp),
-                        color = colors.inkStrong,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            if (catalogs.isEmpty()) showAddCatalogSheet = true else showServerSheet = true
+                        },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = activeCatalog?.name ?: "Catalogs",
+                            style = typography.sheetTitle.copy(fontSize = 22.sp),
+                            color = colors.inkStrong,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = NoctuIcons.ChevronDown,
+                            contentDescription = "Switch catalog server",
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                     if (activeCatalog != null) {
                         val host = runCatching { URI.create(activeCatalog.baseUrl).host }.getOrNull()
                             ?: activeCatalog.baseUrl
-                        val proto = activeFeed?.protocolVersion ?: "OPDS"
                         Text(
-                            text = "$host · $proto",
+                            text = host,
                             style = typography.uiMeta.copy(fontSize = 12.sp),
                             color = colors.inkMuted,
                             maxLines = 1,
@@ -240,49 +262,26 @@ fun CatalogsScreen(
                         )
                     }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
+                if (activeCatalog != null) {
+                    Box(
                         modifier = Modifier
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(NoctuDimens.radiusPill))
-                            .background(colors.surface)
-                            .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusPill))
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(NoctuDimens.radiusSm))
                             .clickable {
-                                if (catalogs.isEmpty()) showAddCatalogDialog = true else showServerDialog = true
-                            }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                                searchVisible = !searchVisible
+                                if (!searchVisible) {
+                                    searchQuery = ""
+                                    searchPageStack.clear()
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = if (catalogs.isEmpty()) "+ Add" else "Servers",
-                            style = typography.uiMeta.copy(fontSize = 12.sp),
-                            color = colors.ink,
+                        Icon(
+                            imageVector = NoctuIcons.Search,
+                            contentDescription = "Search catalog",
+                            tint = colors.ink,
+                            modifier = Modifier.size(19.dp),
                         )
-                    }
-                    if (activeCatalog != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(NoctuDimens.radiusSm))
-                                .clickable {
-                                    searchVisible = !searchVisible
-                                    if (!searchVisible) {
-                                        searchQuery = ""
-                                        searchPageStack.clear()
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = NoctuIcons.Search,
-                                contentDescription = "Search catalog",
-                                tint = colors.ink,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
                     }
                 }
             }
@@ -331,40 +330,39 @@ fun CatalogsScreen(
             }
 
             if (activeCatalog == null) {
-                Box(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(36.dp),
-                    contentAlignment = Alignment.Center,
+                        .padding(horizontal = 28.dp)
+                        .padding(bottom = 40.dp),
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = NoctuIcons.Globe,
-                            contentDescription = null,
-                            tint = colors.inkMuted,
-                            modifier = Modifier.size(32.dp),
-                        )
-                        Text(
-                            text = "No catalogs configured",
-                            style = typography.sheetTitle,
-                            color = colors.inkStrong,
-                        )
-                        Text(
-                            text = "Add your Calibre, Kavita, Komga, or self-hosted OPDS 1.2 / 2.0 server.",
-                            style = typography.uiSmall,
-                            color = colors.inkMuted,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        NoctuButton(
-                            label = "Add OPDS catalog",
-                            onClick = { showAddCatalogDialog = true },
-                            tone = ButtonTone.PRIMARY,
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .width(24.dp)
+                            .height(2.dp)
+                            .background(colors.accent),
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        text = "No catalogs yet",
+                        style = typography.sheetTitle.copy(fontSize = 24.sp),
+                        color = colors.inkStrong,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Add your Calibre, Kavita, Komga, or self-hosted OPDS 1.2 / 2.0 server.",
+                        style = typography.uiSmall.copy(fontSize = 14.sp, lineHeight = 22.sp),
+                        color = colors.inkMuted,
+                    )
+                    Spacer(Modifier.height(28.dp))
+                    NoctuButton(
+                        label = "Add OPDS catalog",
+                        onClick = { showAddCatalogSheet = true },
+                        tone = ButtonTone.PRIMARY,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             } else {
                 val feed = activeFeed
@@ -377,12 +375,11 @@ fun CatalogsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = NoctuDimens.space5)
-                            .padding(bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = NoctuDimens.space5),
+                        horizontalArrangement = Arrangement.spacedBy(22.dp),
                     ) {
                         if (canGoBack) {
-                            NoctuFilterChip(
+                            EditorialTabItem(
                                 label = "← Back",
                                 active = false,
                                 onClick = {
@@ -396,7 +393,7 @@ fun CatalogsScreen(
                         }
                         if (!showNavigationAsList) {
                             feed?.navigationLinks?.forEach { nav ->
-                                NoctuFilterChip(
+                                EditorialTabItem(
                                     label = nav.title,
                                     count = nav.count?.toString(),
                                     active = nav.href == currentFeedUrl,
@@ -544,15 +541,21 @@ fun CatalogsScreen(
                                             else -> CatalogRowAction.Download
                                         }
                                         val metaLine = listOfNotNull(
-                                            "EPUB",
-                                            entry.fileSizeLabel,
                                             entry.published?.take(4),
-                                        ).joinToString(" · ")
+                                            entry.fileSizeLabel,
+                                        ).joinToString("   ")
+                                        val coverBitmap = rememberCatalogCover(
+                                            coverUrl = entry.coverUrl,
+                                            catalog = activeCatalog,
+                                            container = container,
+                                            cache = coverCache,
+                                        )
 
                                         CatalogBookRow(
                                             title = entry.title,
                                             author = entry.author,
                                             meta = metaLine,
+                                            coverBitmap = coverBitmap,
                                             downloadError = (dlState as? DownloadState.Failed)?.message,
                                             action = rowAction,
                                             onRowClick = { selectedEntry = entry },
@@ -621,8 +624,15 @@ fun CatalogsScreen(
                     .background(colors.ground.copy(alpha = 0.7f))
                     .clickable { selectedEntry = null },
             ) {
+                val detailCover = rememberCatalogCover(
+                    coverUrl = entry.coverUrl,
+                    catalog = activeCatalog,
+                    container = container,
+                    cache = coverCache,
+                )
                 BookDetailSheet(
                     entry = entry,
+                    coverBitmap = detailCover,
                     catalogName = activeCatalog?.name ?: "OPDS",
                     matchingBook = matchingBook,
                     downloadState = effectiveDownloadState,
@@ -648,13 +658,13 @@ fun CatalogsScreen(
         }
     }
 
-    if (showServerDialog) {
-        ServerSwitcherDialog(
+    if (showServerSheet) {
+        ServerSwitcherSheet(
             catalogs = catalogs,
             activeCatalogId = activeCatalog?.id,
             onSelect = {
                 selectedCatalogId = it.id
-                showServerDialog = false
+                showServerSheet = false
             },
             onDelete = { cat ->
                 scope.launch {
@@ -666,16 +676,16 @@ fun CatalogsScreen(
                 }
             },
             onAddNew = {
-                showServerDialog = false
-                showAddCatalogDialog = true
+                showServerSheet = false
+                showAddCatalogSheet = true
             },
-            onDismiss = { showServerDialog = false },
+            onDismiss = { showServerSheet = false },
         )
     }
 
-    if (showAddCatalogDialog) {
-        AddCatalogDialog(
-            onDismiss = { showAddCatalogDialog = false },
+    if (showAddCatalogSheet) {
+        AddCatalogSheet(
+            onDismiss = { showAddCatalogSheet = false },
             onSave = { name, url, user, pass ->
                 scope.launch {
                     val id = UUID.randomUUID().toString()
@@ -696,7 +706,7 @@ fun CatalogsScreen(
                         ),
                     )
                     selectedCatalogId = id
-                    showAddCatalogDialog = false
+                    showAddCatalogSheet = false
                 }
             },
         )
@@ -704,8 +714,39 @@ fun CatalogsScreen(
 }
 
 @Composable
+private fun rememberCatalogCover(
+    coverUrl: String?,
+    catalog: CatalogEntity?,
+    container: AppContainer,
+    cache: MutableMap<String, ImageBitmap>,
+): ImageBitmap? {
+    val cached = coverUrl?.let { cache[it] }
+    val loaded by produceState<ImageBitmap?>(initialValue = cached, coverUrl, catalog?.id) {
+        if (coverUrl.isNullOrBlank() || catalog == null) {
+            value = null
+            return@produceState
+        }
+        cache[coverUrl]?.let {
+            value = it
+            return@produceState
+        }
+        val bitmap = withContext(Dispatchers.IO) {
+            val auth = readCatalogAuth(container, catalog)
+            val bytes = container.opdsClient.fetchCoverBytes(coverUrl, auth) ?: return@withContext null
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }
+        if (bitmap != null) {
+            cache[coverUrl] = bitmap
+        }
+        value = bitmap
+    }
+    return loaded
+}
+
+@Composable
 private fun BookDetailSheet(
     entry: OpdsBookEntry,
+    coverBitmap: ImageBitmap?,
     catalogName: String,
     matchingBook: BookEntity?,
     downloadState: DownloadState?,
@@ -719,7 +760,7 @@ private fun BookDetailSheet(
     val ctaLabel = when {
         matchingBook != null || downloadState is DownloadState.Completed -> "Open in Reader"
         downloadState is DownloadState.Downloading -> "Downloading… ${downloadState.percent}%"
-        else -> listOfNotNull("Download EPUB", entry.fileSizeLabel).joinToString(" · ")
+        else -> entry.fileSizeLabel?.let { "Download EPUB ($it)" } ?: "Download EPUB"
     }
 
     Column(
@@ -743,14 +784,15 @@ private fun BookDetailSheet(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.Top,
         ) {
             ClothboundCover(
                 title = entry.title,
                 author = entry.author,
-                width = 90.dp,
-                height = 136.dp,
+                coverBitmap = coverBitmap,
+                width = 80.dp,
+                height = 120.dp,
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -768,10 +810,17 @@ private fun BookDetailSheet(
                     style = typography.uiBase,
                     color = colors.inkMuted,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MetaTag("EPUB")
-                    entry.fileSizeLabel?.let { MetaTag(it) }
-                    entry.language?.let { MetaTag(it.uppercase()) }
+                val metaLine = listOfNotNull(
+                    entry.published?.take(4),
+                    entry.fileSizeLabel,
+                    entry.language?.uppercase(),
+                ).joinToString("   ")
+                if (metaLine.isNotEmpty()) {
+                    Text(
+                        text = metaLine,
+                        style = typography.uiMeta.copy(fontSize = 12.sp),
+                        color = colors.inkStatus,
+                    )
                 }
             }
         }
@@ -780,23 +829,17 @@ private fun BookDetailSheet(
 
         if (!entry.summary.isNullOrBlank()) {
             Text(
-                text = "About this book",
-                style = typography.uiSmall.copy(fontWeight = FontWeight.Medium),
-                color = colors.accent,
-            )
-            Text(
                 text = entry.summary,
-                style = typography.readingBody.copy(fontSize = 15.sp, lineHeight = 23.sp),
+                style = typography.readingBody.copy(fontSize = 15.sp, lineHeight = 22.sp),
                 color = colors.ink,
                 maxLines = 6,
                 overflow = TextOverflow.Ellipsis,
             )
+            HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -827,21 +870,7 @@ private fun BookDetailSheet(
 }
 
 @Composable
-private fun MetaTag(label: String) {
-    val colors = NoctuTheme.colors
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(NoctuDimens.radiusPill))
-            .background(colors.surfaceRaised)
-            .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusPill))
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-    ) {
-        Text(text = label, style = NoctuTheme.typography.uiMeta, color = colors.inkMuted)
-    }
-}
-
-@Composable
-private fun ServerSwitcherDialog(
+private fun ServerSwitcherSheet(
     catalogs: List<CatalogEntity>,
     activeCatalogId: String?,
     onSelect: (CatalogEntity) -> Unit,
@@ -851,40 +880,43 @@ private fun ServerSwitcherDialog(
 ) {
     val colors = NoctuTheme.colors
     val typography = NoctuTheme.typography
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(text = "OPDS servers", style = typography.sheetTitle, color = colors.inkStrong)
-            catalogs.forEach { cat ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelect(cat) }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = cat.name,
-                            style = typography.uiBase,
-                            color = if (cat.id == activeCatalogId) colors.accent else colors.inkStrong,
-                        )
-                        Text(
-                            text = cat.baseUrl,
-                            style = typography.uiMeta,
-                            color = colors.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Text(text = "Catalog servers", style = typography.sheetTitle, color = colors.inkStrong)
+        Spacer(Modifier.height(8.dp))
+        catalogs.forEachIndexed { idx, cat ->
+            val selected = cat.id == activeCatalogId
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(cat) }
+                    .padding(vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = cat.name,
+                        style = typography.uiBase.copy(
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        ),
+                        color = colors.inkStrong,
+                    )
+                    Text(
+                        text = cat.baseUrl,
+                        style = typography.uiMeta.copy(fontSize = 12.sp),
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (selected) {
+                    Icon(
+                        imageVector = NoctuIcons.Check,
+                        contentDescription = "Active",
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
                     Icon(
                         imageVector = NoctuIcons.Close,
                         contentDescription = "Remove server",
@@ -894,19 +926,24 @@ private fun ServerSwitcherDialog(
                             .clickable { onDelete(cat) },
                     )
                 }
+            }
+            if (idx < catalogs.lastIndex) {
                 HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                NoctuButton("Close", onDismiss, tone = ButtonTone.GHOST, size = ButtonSize.SM)
-                Spacer(Modifier.width(8.dp))
-                NoctuButton("Add server", onAddNew, tone = ButtonTone.PRIMARY, size = ButtonSize.SM)
-            }
         }
+        Spacer(Modifier.height(16.dp))
+        NoctuButton(
+            label = "Add OPDS server",
+            onClick = onAddNew,
+            tone = ButtonTone.PRIMARY,
+            size = ButtonSize.MD,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
 @Composable
-private fun AddCatalogDialog(
+private fun AddCatalogSheet(
     onDismiss: () -> Unit,
     onSave: (name: String, url: String, user: String, pass: String) -> Unit,
 ) {
@@ -917,37 +954,42 @@ private fun AddCatalogDialog(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(text = "Add OPDS catalog", style = typography.sheetTitle, color = colors.inkStrong)
-            NoctuTextField(value = name, onValueChange = { name = it }, placeholder = "Name (e.g. Home Calibre)")
-            NoctuTextField(value = url, onValueChange = { url = it }, placeholder = "http://192.168.1.10:8083/opds")
-            NoctuTextField(value = username, onValueChange = { username = it }, placeholder = "Username (optional)")
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Text(text = "Add OPDS server", style = typography.sheetTitle, color = colors.inkStrong)
+        Spacer(Modifier.height(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            NoctuTextField(value = name, onValueChange = { name = it }, label = "Name", placeholder = "Home Calibre")
+            NoctuTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = "Server URL",
+                placeholder = "http://192.168.1.10:8083/opds",
+            )
+            NoctuTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = "Username",
+                placeholder = "Optional",
+            )
             NoctuTextField(
                 value = password,
                 onValueChange = { password = it },
-                placeholder = "Password (optional)",
+                label = "Password",
+                placeholder = "Optional",
                 isPassword = true,
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                NoctuButton("Cancel", onDismiss, tone = ButtonTone.GHOST, size = ButtonSize.SM)
-                Spacer(Modifier.width(8.dp))
-                NoctuButton(
-                    label = "Save",
-                    onClick = { onSave(name, url, username, password) },
-                    tone = ButtonTone.PRIMARY,
-                    size = ButtonSize.SM,
-                    enabled = url.trim().toHttpUrlOrNull() != null,
-                )
-            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            NoctuButton("Cancel", onDismiss, tone = ButtonTone.GHOST, size = ButtonSize.MD)
+            Spacer(Modifier.width(8.dp))
+            NoctuButton(
+                label = "Save",
+                onClick = { onSave(name, url, username, password) },
+                tone = ButtonTone.PRIMARY,
+                size = ButtonSize.MD,
+                enabled = url.trim().toHttpUrlOrNull() != null,
+            )
         }
     }
 }

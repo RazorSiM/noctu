@@ -36,18 +36,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import wtf.raz.noctu.core.db.BookmarkEntity
 import wtf.raz.noctu.epub.TocEntry
 import wtf.raz.noctu.ui.components.ButtonSize
 import wtf.raz.noctu.ui.components.ButtonTone
+import wtf.raz.noctu.ui.components.EditorialTabItem
 import wtf.raz.noctu.ui.components.NoctuButton
 import wtf.raz.noctu.ui.components.NoctuIcons
 import wtf.raz.noctu.ui.components.consumeClicks
+import wtf.raz.noctu.ui.theme.LiterataFamily
 import wtf.raz.noctu.ui.theme.NoctuDimens
 import wtf.raz.noctu.ui.theme.NoctuTheme
 import kotlin.math.roundToInt
@@ -100,36 +109,50 @@ fun NavigationBottomSheet(
         )
         Spacer(Modifier.height(10.dp))
 
-        Row(modifier = Modifier.fillMaxWidth()) {
-            NavTabHeader(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceAround,
+        ) {
+            EditorialTabItem(
                 label = "Contents",
-                selected = activeTab == NavSheetTab.CONTENTS,
+                active = activeTab == NavSheetTab.CONTENTS,
                 onClick = { activeTab = NavSheetTab.CONTENTS },
-                modifier = Modifier.weight(1f),
             )
-            NavTabHeader(
-                label = "Bookmarks (${state.bookmarks.size})",
-                selected = activeTab == NavSheetTab.BOOKMARKS,
+            EditorialTabItem(
+                label = "Bookmarks",
+                count = state.bookmarks.size.toString(),
+                active = activeTab == NavSheetTab.BOOKMARKS,
                 onClick = { activeTab = NavSheetTab.BOOKMARKS },
-                modifier = Modifier.weight(1f),
             )
-            NavTabHeader(
+            EditorialTabItem(
                 label = "Search",
-                selected = activeTab == NavSheetTab.SEARCH,
+                active = activeTab == NavSheetTab.SEARCH,
                 onClick = { activeTab = NavSheetTab.SEARCH },
-                modifier = Modifier.weight(1f),
             )
         }
         HorizontalDivider(thickness = 1.dp, color = colors.border)
         Spacer(Modifier.height(10.dp))
 
-        Text(
-            text = "${state.book?.title.orEmpty()} · ${state.estimatedTotalPages} pages · $pctInt% read",
-            style = typography.uiMeta,
-            color = colors.inkMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = state.book?.title.orEmpty(),
+                style = typography.uiMeta.copy(fontSize = 12.sp),
+                color = colors.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+            )
+            Text(
+                text = "$pctInt%   ${state.estimatedTotalPages} pages",
+                style = typography.uiMeta.copy(fontSize = 12.sp),
+                color = colors.inkMuted,
+                maxLines = 1,
+            )
+        }
         Spacer(Modifier.height(8.dp))
 
         Box(modifier = Modifier.weight(1f)) {
@@ -156,13 +179,20 @@ fun NavigationBottomSheet(
                                     .then(
                                         if (isCurrent) {
                                             Modifier
-                                                .background(colors.accentDim.copy(alpha = 0.25f))
+                                                .drawBehind {
+                                                    drawLine(
+                                                        color = colors.accent,
+                                                        start = Offset(0f, 0f),
+                                                        end = Offset(0f, size.height),
+                                                        strokeWidth = 2.dp.toPx(),
+                                                    )
+                                                }
                                                 .padding(start = 10.dp)
                                         } else {
                                             Modifier
                                         },
                                     )
-                                    .padding(vertical = 13.dp)
+                                    .padding(vertical = 12.dp)
                                     .padding(start = (entry.level * 14).dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -174,15 +204,17 @@ fun NavigationBottomSheet(
                                     Text(
                                         text = entry.title,
                                         style = typography.uiBase.copy(
+                                            fontFamily = LiterataFamily,
+                                            fontSize = 15.sp,
                                             fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
                                         ),
-                                        color = if (isCurrent) colors.accent else colors.ink,
+                                        color = if (isCurrent) colors.inkStrong else colors.ink,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     if (isCurrent) {
                                         Text(
-                                            text = "Current chapter · ${state.pagesLeftInChapter} pages left",
+                                            text = "Current chapter, ${state.pagesLeftInChapter} pages left",
                                             style = typography.uiMeta,
                                             color = colors.inkMuted,
                                         )
@@ -281,6 +313,12 @@ fun NavigationBottomSheet(
 
                         if (state.isSearching) {
                             Text(text = "Searching…", style = typography.uiMeta, color = colors.accent)
+                        } else if (state.searchQuery.trim().length >= 2) {
+                            Text(
+                                text = "${state.searchResults.size} matches",
+                                style = typography.uiMeta.copy(fontSize = 12.sp),
+                                color = colors.inkMuted,
+                            )
                         }
 
                         LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
@@ -289,17 +327,21 @@ fun NavigationBottomSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { onSelectSearchMatch(match) }
-                                        .padding(vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        .padding(vertical = 11.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
                                         text = match.chapterTitle,
                                         style = typography.uiMeta,
-                                        color = colors.accent,
+                                        color = colors.inkMuted,
                                     )
                                     Text(
-                                        text = match.snippet,
-                                        style = typography.uiSmall,
+                                        text = highlightSearchMatch(
+                                            snippet = match.snippet,
+                                            query = state.searchQuery,
+                                            highlightColor = colors.inkStrong,
+                                        ),
+                                        style = typography.readingBody.copy(fontSize = 14.sp, lineHeight = 20.sp),
                                         color = colors.ink,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -367,30 +409,27 @@ fun NavigationBottomSheet(
     }
 }
 
-@Composable
-private fun NavTabHeader(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = NoctuTheme.colors
-    Column(
-        modifier = modifier.clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = label,
-            style = NoctuTheme.typography.uiSmall.copy(fontWeight = FontWeight.Medium),
-            color = if (selected) colors.accent else colors.inkMuted,
-            modifier = Modifier.padding(vertical = 10.dp),
-            maxLines = 1,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.65f)
-                .height(2.dp)
-                .background(if (selected) colors.accent else colors.surface),
-        )
+private fun highlightSearchMatch(
+    snippet: String,
+    query: String,
+    highlightColor: androidx.compose.ui.graphics.Color,
+): AnnotatedString {
+    val needle = query.trim()
+    if (needle.isEmpty()) return AnnotatedString(snippet)
+    return buildAnnotatedString {
+        append(snippet)
+        var index = snippet.indexOf(needle, ignoreCase = true)
+        while (index >= 0) {
+            addStyle(
+                style = SpanStyle(
+                    color = highlightColor,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = TextDecoration.Underline,
+                ),
+                start = index,
+                end = index + needle.length,
+            )
+            index = snippet.indexOf(needle, startIndex = index + needle.length, ignoreCase = true)
+        }
     }
 }

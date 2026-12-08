@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import wtf.raz.noctu.ui.components.CoverTone
+import wtf.raz.noctu.ui.components.buildBookMonogram
 
 class NoctuThemeTokensTest {
     @Test
@@ -30,5 +31,13 @@ class NoctuThemeTokensTest {
         )
         // hashCode() == Int.MIN_VALUE must not throw IndexOutOfBoundsException
         CoverTone.fromSeed("polygenelubricants")
+    }
+
+    @Test
+    fun bookMonogramExtractsInitialsCleanly() {
+        assertEquals("LH", buildBookMonogram("The Left Hand of Darkness"))
+        assertEquals("FM", buildBookMonogram("Frankenstein; or, The Modern Prometheus"))
+        assertEquals("PI", buildBookMonogram("Piranesi"))
+        assertEquals("TH", buildBookMonogram("The"))
     }
 }

@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -28,6 +30,23 @@ import wtf.raz.noctu.ui.theme.LiterataFamily
 import wtf.raz.noctu.ui.theme.NoctuDimens
 import wtf.raz.noctu.ui.theme.NoctuTheme
 import wtf.raz.noctu.ui.theme.OledWarmColors
+
+private val MONOGRAM_SKIP_WORDS = setOf("the", "a", "an", "of", "and", "or", "in", "on", "to")
+
+/** Extracts a crisp 1–2 letter uppercase monogram for small clothbound fallback covers. */
+fun buildBookMonogram(title: String): String {
+    val words = title
+        .split(Regex("[^A-Za-z0-9]+"))
+        .filter { it.isNotEmpty() }
+    if (words.isEmpty()) return "BK"
+    val significant = words.filterNot { it.lowercase() in MONOGRAM_SKIP_WORDS }
+        .ifEmpty { words }
+    return if (significant.size >= 2) {
+        "${significant[0].first().uppercaseChar()}${significant[1].first().uppercaseChar()}"
+    } else {
+        significant[0].take(2).uppercase()
+    }
+}
 
 enum class CoverTone(
     val top: Color,
@@ -86,48 +105,57 @@ fun ClothboundCover(
             ) {
                 Box(
                     modifier = Modifier
-                        .padding(start = if (width > 60.dp) 7.dp else 4.dp)
+                        .padding(start = if (width > 60.dp) 7.dp else 5.dp)
                         .width(1.dp)
                         .fillMaxHeight()
-                        .background(colors.accent.copy(alpha = 0.45f)),
+                        .background(colors.accent.copy(alpha = 0.38f)),
                 )
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(
-                            start = if (width > 60.dp) 14.dp else 8.dp,
-                            top = if (width > 60.dp) 12.dp else 6.dp,
-                            end = if (width > 60.dp) 10.dp else 4.dp,
-                            bottom = if (width > 60.dp) 10.dp else 5.dp,
-                        ),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = title,
-                            fontFamily = LiterataFamily,
-                            fontSize = if (width > 60.dp) 12.sp else 6.sp,
-                            lineHeight = if (width > 60.dp) 15.sp else 7.5.sp,
-                            color = OledWarmColors.ink.copy(alpha = 0.88f),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!author.isNullOrEmpty() && width > 60.dp) {
+                if (width <= 60.dp) {
+                    Text(
+                        text = buildBookMonogram(title),
+                        fontFamily = LiterataFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.8.sp,
+                        color = OledWarmColors.ink.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(start = 3.dp),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 14.dp, top = 12.dp, end = 10.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = author,
-                                style = NoctuTheme.typography.uiMeta.copy(fontSize = 9.sp),
-                                color = OledWarmColors.inkMuted,
-                                maxLines = 1,
+                                text = title,
+                                fontFamily = LiterataFamily,
+                                fontSize = 11.sp,
+                                lineHeight = 14.5.sp,
+                                color = OledWarmColors.ink.copy(alpha = 0.88f),
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (!author.isNullOrEmpty()) {
+                                Text(
+                                    text = author,
+                                    style = NoctuTheme.typography.uiMeta.copy(fontSize = 9.sp),
+                                    color = OledWarmColors.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
+                        Box(
+                            modifier = Modifier
+                                .width(20.dp)
+                                .height(1.dp)
+                                .background(colors.accent.copy(alpha = 0.55f)),
+                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .width(if (width > 60.dp) 24.dp else 12.dp)
-                            .height(1.dp)
-                            .background(colors.accent.copy(alpha = 0.65f)),
-                    )
                 }
             }
         }

@@ -80,7 +80,7 @@ fun ReaderHudOverlay(
     onOpenSearch: () -> Unit,
     onOpenContents: () -> Unit,
     onOpenLayout: () -> Unit,
-    onCycleTheme: () -> Unit,
+    onOpenBrightness: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onScrubToFraction: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -91,6 +91,11 @@ fun ReaderHudOverlay(
     var syncMenuOpen by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.ground.copy(alpha = 0.55f)),
+        )
         // Top Bar
         Column(
             modifier = Modifier
@@ -210,7 +215,7 @@ fun ReaderHudOverlay(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "${state.estimatedBookPage} / ${state.estimatedTotalPages} · $pctInt%",
+                        text = "${state.estimatedBookPage} / ${state.estimatedTotalPages}   $pctInt%",
                         style = typography.uiMeta.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                         color = colors.inkStrong,
                     )
@@ -253,7 +258,7 @@ fun ReaderHudOverlay(
                 ) {
                     DockButton(NoctuIcons.ListToc, "Contents", onOpenContents, Modifier.weight(1f))
                     DockButton(NoctuIcons.Sliders, "Layout", onOpenLayout, Modifier.weight(1f))
-                    DockButton(NoctuIcons.Sun, "Theme", onCycleTheme, Modifier.weight(1f))
+                    DockButton(NoctuIcons.Sun, "Brightness", onOpenBrightness, Modifier.weight(1f))
                     DockButton(NoctuIcons.BookmarkOutline, "Bookmarks", onOpenBookmarks, Modifier.weight(1f))
                 }
             }
@@ -351,19 +356,31 @@ fun FootnotePopupCard(
         }
         Text(
             text = footnote.body,
-            style = typography.readingBody.copy(fontSize = 15.sp, lineHeight = 23.sp),
+            style = typography.readingBody.copy(fontSize = 15.sp, lineHeight = 22.sp),
             color = colors.ink,
         )
-        Text(
-            text = "Jump to endnotes",
-            style = typography.uiMeta.copy(fontSize = 12.sp),
-            color = colors.inkMuted,
+        HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+        Row(
             modifier = Modifier.clickable(onClick = onJumpToEndnotes),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "Jump to endnotes",
+                style = typography.uiMeta.copy(fontSize = 12.sp),
+                color = colors.inkMuted,
+            )
+            Icon(
+                imageVector = NoctuIcons.ChevronRight,
+                contentDescription = null,
+                tint = colors.inkMuted,
+                modifier = Modifier.size(13.dp),
+            )
+        }
     }
 }
 
-/** Floating left-edge Extra-Dim brightness pill. */
+/** Slim bezel-hugging left-edge Extra-Dim brightness rail. */
 @Composable
 fun ExtraDimPill(
     levelFraction: Float,
@@ -375,23 +392,24 @@ fun ExtraDimPill(
 
     Column(
         modifier = modifier
-            .width(44.dp)
+            .width(26.dp)
             .clip(RoundedCornerShape(NoctuDimens.radiusPill))
             .background(colors.surface)
             .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusPill))
-            .padding(vertical = 12.dp),
+            .padding(vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = "$pct%",
-            style = NoctuTheme.typography.uiMeta,
-            color = colors.accent,
+            style = NoctuTheme.typography.uiMeta.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
+            color = if (isExtraDim) colors.accent else colors.inkMuted,
+            maxLines = 1,
         )
         Box(
             modifier = Modifier
-                .width(4.dp)
-                .height(116.dp)
+                .width(3.dp)
+                .height(110.dp)
                 .clip(RoundedCornerShape(NoctuDimens.radiusPill))
                 .background(colors.surfaceRaised),
             contentAlignment = Alignment.BottomCenter,
@@ -401,22 +419,24 @@ fun ExtraDimPill(
                     .fillMaxWidth()
                     .fillMaxHeight(levelFraction.coerceIn(0.03f, 1f))
                     .clip(RoundedCornerShape(NoctuDimens.radiusPill))
-                    .background(colors.accent),
+                    .background(if (isExtraDim) colors.accent else colors.inkStrong),
+            )
+            // 35% Extra-Dim threshold tick
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = (110f * 0.35f).dp)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(colors.inkStatus),
             )
         }
         Icon(
             imageVector = if (isExtraDim) NoctuIcons.Moon else NoctuIcons.Sun,
             contentDescription = null,
-            tint = colors.accent,
-            modifier = Modifier.size(15.dp),
+            tint = if (isExtraDim) colors.accent else colors.inkMuted,
+            modifier = Modifier.size(12.dp),
         )
-        if (isExtraDim) {
-            Text(
-                text = "Dim",
-                style = NoctuTheme.typography.uiMeta.copy(fontSize = 10.sp),
-                color = colors.inkMuted,
-            )
-        }
     }
 }
 
@@ -431,8 +451,8 @@ fun ReturnLinkChip(
     Row(
         modifier = modifier
             .clip(shape)
-            .background(colors.surfaceRaised)
-            .border(1.dp, colors.accent, shape)
+            .background(colors.surface)
+            .border(1.dp, colors.border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -530,18 +550,18 @@ fun SyncConflictCard(
             .fillMaxWidth()
             .padding(horizontal = NoctuDimens.space4)
             .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-            .background(colors.surfaceRaised)
-            .border(1.dp, colors.accent, RoundedCornerShape(NoctuDimens.radiusMd))
+            .background(colors.surface)
+            .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
             .consumeClicks()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         SyncBadge(
-            label = "${conflict.deviceName} · ${conflict.timestampLabel}",
+            label = "${conflict.deviceName}  ${conflict.timestampLabel}",
             state = SyncBadgeState.CONFLICT,
         )
         Text(
-            text = "Server Reading Progress is $conflictPct% (p. ${conflict.remoteEstimatedPage}).",
+            text = "Another device is ahead at $conflictPct% (p. ${conflict.remoteEstimatedPage}).",
             style = typography.uiSmall,
             color = colors.inkStrong,
         )

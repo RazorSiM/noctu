@@ -3,7 +3,6 @@ package wtf.raz.noctu.ui.library
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,10 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -43,15 +38,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
@@ -70,16 +64,20 @@ import wtf.raz.noctu.core.prefs.AppPreferences
 import wtf.raz.noctu.core.util.formatRelativeAge
 import wtf.raz.noctu.library.LibraryCounts
 import wtf.raz.noctu.library.LibraryFilter
+import wtf.raz.noctu.library.LibrarySort
 import wtf.raz.noctu.library.takePersistableTreePermission
 import wtf.raz.noctu.ui.components.BookRow
 import wtf.raz.noctu.ui.components.BookRowStatus
 import wtf.raz.noctu.ui.components.BottomNav
 import wtf.raz.noctu.ui.components.ButtonSize
 import wtf.raz.noctu.ui.components.ButtonTone
+import wtf.raz.noctu.ui.components.ClothboundCover
+import wtf.raz.noctu.ui.components.EditorialTabItem
 import wtf.raz.noctu.ui.components.NoctuButton
-import wtf.raz.noctu.ui.components.NoctuFilterChip
 import wtf.raz.noctu.ui.components.NoctuIcons
+import wtf.raz.noctu.ui.components.NoctuSheetOverlay
 import wtf.raz.noctu.ui.components.NoctuTab
+import wtf.raz.noctu.ui.components.SettingsRow
 import wtf.raz.noctu.ui.components.SyncBadge
 import wtf.raz.noctu.ui.components.SyncBadgeState
 import wtf.raz.noctu.ui.theme.NoctuDimens
@@ -102,10 +100,12 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
 
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var sort by remember { mutableStateOf(LibrarySort.RECENTLY_READ) }
+    var showSortSheet by remember { mutableStateOf(false) }
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var bookToDelete by remember { mutableStateOf<BookEntity?>(null) }
+    var activeBookForSheet by remember { mutableStateOf<BookEntity?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
 
     val counts by container.libraryRepository.observeCounts()
@@ -114,10 +114,10 @@ fun LibraryScreen(
         .collectAsStateWithLifecycle(initialValue = AppPreferences())
 
     val booksFlow = remember {
-        snapshotFlow { filter to searchQuery }
+        snapshotFlow { Triple(filter, searchQuery, sort) }
             .debounce(150)
-            .flatMapLatest { (activeFilter, query) ->
-                container.libraryRepository.observeBooks(activeFilter, query)
+            .flatMapLatest { (activeFilter, query, activeSort) ->
+                container.libraryRepository.observeBooks(activeFilter, query, activeSort)
             }
     }
     val books by booksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -305,49 +305,60 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = NoctuDimens.space5)
-                    .padding(top = 2.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = NoctuDimens.space5),
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                NoctuFilterChip(
+                EditorialTabItem(
                     label = "All",
                     count = counts.all.toString(),
                     active = filter == LibraryFilter.ALL,
                     onClick = { filter = LibraryFilter.ALL },
                 )
-                NoctuFilterChip(
+                EditorialTabItem(
                     label = "Reading",
                     count = counts.reading.toString(),
                     active = filter == LibraryFilter.READING,
                     onClick = { filter = LibraryFilter.READING },
                 )
-                NoctuFilterChip(
+                EditorialTabItem(
                     label = "Unread",
                     count = counts.unread.toString(),
                     active = filter == LibraryFilter.UNREAD,
                     onClick = { filter = LibraryFilter.UNREAD },
                 )
-                NoctuFilterChip(
+                EditorialTabItem(
                     label = "Finished",
                     count = counts.finished.toString(),
                     active = filter == LibraryFilter.FINISHED,
                     onClick = { filter = LibraryFilter.FINISHED },
                 )
             }
+            HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = NoctuDimens.space5)
-                    .padding(bottom = 8.dp),
+                    .padding(horizontal = NoctuDimens.space5, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = "Sorted by recently read",
-                    style = typography.uiMeta,
-                    color = colors.inkMuted,
-                )
+                Row(
+                    modifier = Modifier.clickable { showSortSheet = true },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = sort.label,
+                        style = typography.uiMeta.copy(fontSize = 12.sp),
+                        color = colors.inkMuted,
+                    )
+                    Icon(
+                        imageVector = NoctuIcons.ChevronDown,
+                        contentDescription = "Sort books",
+                        tint = colors.inkMuted,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
                 val syncConfigured = appPrefs.koSyncServerUrl.isNotBlank()
                 SyncBadge(
                     label = when {
@@ -434,8 +445,7 @@ fun LibraryScreen(
                                 if (book.available) onOpenBook(book.id)
                                 else errorMessage = "This Book is unavailable. Restore access to its EPUB and rescan the Linked Folder."
                             },
-                            onLongClick = { bookToDelete = book },
-                            trailingContent = { BookMenu(book.title) { bookToDelete = book } },
+                            onLongClick = { activeBookForSheet = book },
                         )
                     }
                 }
@@ -450,11 +460,82 @@ fun LibraryScreen(
         )
     }
 
-    bookToDelete?.let { target ->
-        DeleteBookDialog(
+    if (showSortSheet) {
+        NoctuSheetOverlay(onDismiss = { showSortSheet = false }) {
+            Text(text = "Sort library", style = typography.sheetTitle, color = colors.inkStrong)
+            Spacer(Modifier.height(8.dp))
+            LibrarySort.entries.forEachIndexed { idx, option ->
+                val selected = option == sort
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            sort = option
+                            showSortSheet = false
+                        }
+                        .padding(vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = option.label,
+                        style = typography.uiBase.copy(
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        ),
+                        color = if (selected) colors.inkStrong else colors.ink,
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = NoctuIcons.Check,
+                            contentDescription = "Selected",
+                            tint = colors.accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                if (idx < LibrarySort.entries.lastIndex) {
+                    HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+                }
+            }
+        }
+    }
+
+    activeBookForSheet?.let { target ->
+        val syncConfigured = appPrefs.koSyncServerUrl.isNotBlank()
+        BookActionsSheet(
             book = target,
-            onDismiss = { bookToDelete = null },
-            onConfirm = { deleteLinkedFile ->
+            container = container,
+            syncConfigured = syncConfigured,
+            onDismiss = { activeBookForSheet = null },
+            onToggleFinished = {
+                scope.launch {
+                    container.libraryRepository.setBookFinished(
+                        target,
+                        finished = target.status != BookStatus.FINISHED,
+                    )
+                    activeBookForSheet = null
+                }
+            },
+            onSyncNow = if (onManualSync != null && syncConfigured) {
+                {
+                    activeBookForSheet = null
+                    scope.launch {
+                        isSyncing = true
+                        try {
+                            onManualSync()
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            errorMessage = "Sync failed. Check your connection."
+                        } finally {
+                            isSyncing = false
+                        }
+                    }
+                }
+            } else {
+                null
+            },
+            onDelete = { deleteLinkedFile ->
                 scope.launch {
                     try {
                         container.libraryRepository.deleteBook(target, deleteLinkedFile)
@@ -462,32 +543,11 @@ fun LibraryScreen(
                     } catch (error: java.io.IOException) {
                         errorMessage = error.message
                     } finally {
-                        bookToDelete = null
+                        activeBookForSheet = null
                     }
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun BookMenu(title: String, onRemove: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        HeaderIconButton(
-            icon = NoctuIcons.More,
-            contentDescription = "Options for $title",
-            onClick = { expanded = true },
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("Remove from Library") },
-                onClick = {
-                    expanded = false
-                    onRemove()
-                },
-            )
-        }
     }
 }
 
@@ -526,161 +586,241 @@ private fun LibraryEmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 36.dp)
+            .padding(horizontal = 28.dp)
             .padding(bottom = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box {
-                Icon(
-                    imageVector = NoctuIcons.BookOpen,
-                    contentDescription = null,
-                    tint = colors.inkMuted,
-                    modifier = Modifier.size(28.dp),
-                )
-                Canvas(modifier = Modifier.size(28.dp)) {
-                    drawLine(
-                        color = colors.accent,
-                        start = Offset(size.width * 0.64f, size.height * 0.22f),
-                        end = Offset(size.width * 0.64f, size.height * 0.62f),
-                        strokeWidth = 2.dp.toPx(),
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(22.dp))
+                .width(24.dp)
+                .height(2.dp)
+                .background(colors.accent),
+        )
+        Spacer(Modifier.height(18.dp))
         Text(
-            text = "Your library is quiet",
-            style = typography.sheetTitle.copy(fontSize = 22.sp),
+            text = "No books yet",
+            style = typography.sheetTitle.copy(fontSize = 24.sp),
             color = colors.inkStrong,
-            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Add EPUB books from an OPDS catalog, import files from your phone, or link an existing folder.",
-            style = typography.uiSmall.copy(fontSize = 14.sp),
+            text = "Connect an OPDS catalog, import EPUB files from your phone, or link a folder synced from another device.",
+            style = typography.uiSmall.copy(fontSize = 14.sp, lineHeight = 22.sp),
             color = colors.inkMuted,
-            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(28.dp))
 
-        Column(
-            modifier = Modifier.width(240.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        NoctuButton(
+            label = "Browse a catalog",
+            onClick = onBrowseCatalog,
+            tone = ButtonTone.PRIMARY,
+            size = ButtonSize.MD,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(14.dp))
+
+        SettingsRow(
+            title = "Import EPUB file",
+            value = "",
+            onClick = onImportEpub,
+            showDivider = true,
+        )
+        SettingsRow(
+            title = "Link a local folder",
+            value = "",
+            onClick = onChooseLinkedFolder,
+            showDivider = false,
+        )
+    }
+}
+
+@Composable
+private fun BookActionsSheet(
+    book: BookEntity,
+    container: AppContainer,
+    syncConfigured: Boolean,
+    onDismiss: () -> Unit,
+    onToggleFinished: () -> Unit,
+    onSyncNow: (() -> Unit)?,
+    onDelete: (deleteUnderlyingLinkedFile: Boolean) -> Unit,
+) {
+    val colors = NoctuTheme.colors
+    val typography = NoctuTheme.typography
+    var deleteLinkedFile by remember { mutableStateOf(false) }
+    val coverBitmap by produceState<ImageBitmap?>(initialValue = null, book.coverPath) {
+        value = withContext(Dispatchers.IO) {
+            container.bookStorage.decodeCoverBitmap(book.coverPath)?.asImageBitmap()
+        }
+    }
+    val statusText = when (book.status) {
+        BookStatus.UNREAD -> "Unread"
+        BookStatus.FINISHED -> "Finished"
+        BookStatus.READING -> "${(book.progressPercent * 100f).roundToInt()}%"
+    }
+    val metaText = listOf(statusText, buildBookMeta(book)).joinToString("   ")
+
+    NoctuSheetOverlay(onDismiss = onDismiss) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            NoctuButton(
-                label = "Browse a catalog",
-                onClick = onBrowseCatalog,
-                tone = ButtonTone.PRIMARY,
-                size = ButtonSize.MD,
-                modifier = Modifier.fillMaxWidth(),
+            ClothboundCover(
+                title = book.title,
+                coverBitmap = coverBitmap,
+                width = 42.dp,
+                height = 63.dp,
             )
-            NoctuButton(
-                label = "Import EPUB",
-                onClick = onImportEpub,
-                tone = ButtonTone.SECONDARY,
-                size = ButtonSize.MD,
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = book.title,
+                    style = typography.bookTitle,
+                    color = colors.inkStrong,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = book.author,
+                    style = typography.uiSmall,
+                    color = colors.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = metaText,
+                    style = typography.uiMeta,
+                    color = colors.inkStatus,
+                    maxLines = 1,
+                )
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+
+        SheetActionRow(
+            icon = NoctuIcons.CheckCircle,
+            label = if (book.status == BookStatus.FINISHED) "Mark as unread" else "Mark as finished",
+            onClick = onToggleFinished,
+        )
+        HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+
+        if (syncConfigured && onSyncNow != null) {
+            SheetActionRow(
+                icon = NoctuIcons.RefreshSync,
+                label = "Sync progress now",
+                trailing = book.lastSyncedAt?.let { "Last synced ${formatRelativeAge(it)}" },
+                onClick = onSyncNow,
             )
-            NoctuButton(
-                label = "Choose linked folder",
-                onClick = onChooseLinkedFolder,
-                tone = ButtonTone.GHOST,
-                size = ButtonSize.SM,
+            HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onDelete(deleteLinkedFile) }
+                .padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = NoctuIcons.Trash,
+                contentDescription = null,
+                tint = colors.danger,
+                modifier = Modifier.size(18.dp),
             )
+            Text(
+                text = if (book.sourceType == BookSourceType.LINKED && deleteLinkedFile) {
+                    "Delete EPUB from device"
+                } else {
+                    "Remove from Library"
+                },
+                style = typography.uiBase,
+                color = colors.danger,
+            )
+        }
+
+        if (book.sourceType == BookSourceType.LINKED) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { deleteLinkedFile = !deleteLinkedFile }
+                    .padding(start = 30.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(15.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(if (deleteLinkedFile) colors.danger else colors.ground)
+                        .border(
+                            1.dp,
+                            if (deleteLinkedFile) colors.danger else colors.border,
+                            RoundedCornerShape(3.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (deleteLinkedFile) {
+                        Icon(
+                            imageVector = NoctuIcons.Check,
+                            contentDescription = null,
+                            tint = colors.ground,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = "Also delete EPUB from linked folder",
+                    style = typography.uiMeta.copy(fontSize = 12.sp),
+                    color = colors.inkMuted,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun DeleteBookDialog(
-    book: BookEntity,
-    onDismiss: () -> Unit,
-    onConfirm: (deleteUnderlyingLinkedFile: Boolean) -> Unit,
+private fun SheetActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    trailing: String? = null,
 ) {
     val colors = NoctuTheme.colors
-    val typography = NoctuTheme.typography
-    var deleteLinkedFile by remember { mutableStateOf(false) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(NoctuDimens.radiusMd))
-                .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusMd))
-                .padding(NoctuDimens.space5),
-            verticalArrangement = Arrangement.spacedBy(NoctuDimens.space3),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.inkMuted,
+                modifier = Modifier.size(18.dp),
+            )
             Text(
-                text = "Remove from Library?",
-                style = typography.sheetTitle,
+                text = label,
+                style = NoctuTheme.typography.uiBase,
                 color = colors.inkStrong,
             )
+        }
+        if (!trailing.isNullOrEmpty()) {
             Text(
-                text = if (book.sourceType == BookSourceType.LINKED) {
-                    "\"${book.title}\" lives in your linked folder. By default it will only be hidden from Noctu."
-                } else {
-                    "\"${book.title}\" will be removed from Noctu and deleted from app storage."
-                },
-                style = typography.uiSmall,
+                text = trailing,
+                style = NoctuTheme.typography.uiMeta.copy(fontSize = 12.sp),
                 color = colors.inkMuted,
             )
-
-            if (book.sourceType == BookSourceType.LINKED) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { deleteLinkedFile = !deleteLinkedFile },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Checkbox(
-                        checked = deleteLinkedFile,
-                        onCheckedChange = { deleteLinkedFile = it },
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = colors.danger,
-                            uncheckedColor = colors.inkMuted,
-                            checkmarkColor = colors.ground,
-                        ),
-                    )
-                    Text(
-                        text = "Also delete file from linked folder",
-                        style = typography.uiSmall,
-                        color = colors.ink,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NoctuButton(
-                    label = "Cancel",
-                    onClick = onDismiss,
-                    tone = ButtonTone.GHOST,
-                    size = ButtonSize.SM,
-                )
-                Spacer(Modifier.width(8.dp))
-                NoctuButton(
-                    label = if (book.sourceType == BookSourceType.LINKED && !deleteLinkedFile) "Remove" else "Delete",
-                    onClick = { onConfirm(deleteLinkedFile) },
-                    tone = ButtonTone.DANGER,
-                    size = ButtonSize.SM,
-                )
-            }
         }
     }
 }
@@ -689,7 +829,7 @@ private fun buildBookMeta(book: BookEntity): String {
     val syncAt = book.lastSyncedAt
     if (syncAt != null) {
         val device = book.lastSyncDevice?.take(12)?.takeIf { it.isNotBlank() } ?: "Synced"
-        return "$device · ${formatRelativeAge(syncAt)}"
+        return "$device  ${formatRelativeAge(syncAt)}"
     }
     return when (book.sourceType) {
         BookSourceType.LINKED -> "Linked folder"

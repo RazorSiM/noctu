@@ -217,6 +217,44 @@ object NoctuIcons {
         }
     }
 
+    val Check: ImageVector by lazy {
+        strokeIcon("Check") {
+            moveTo(20f, 6f); lineTo(9f, 17f); lineTo(4f, 12f)
+        }
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        strokeIcon("ChevronDown") {
+            moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f)
+        }
+    }
+
+    val CheckCircle: ImageVector by lazy {
+        strokeIcon("CheckCircle") {
+            moveTo(22f, 11.08f); lineTo(22f, 12f)
+            arcTo(10f, 10f, 0f, true, true, 16.07f, 2.86f)
+            moveTo(22f, 4f); lineTo(12f, 14.01f); lineTo(9f, 11.01f)
+        }
+    }
+
+    val Info: ImageVector by lazy {
+        strokeIcon("Info") {
+            moveTo(12f, 2f); arcTo(10f, 10f, 0f, true, true, 11.99f, 2f); close()
+            moveTo(12f, 16f); lineTo(12f, 12f)
+            moveTo(12f, 8f); lineTo(12.01f, 8f)
+        }
+    }
+
+    val Trash: ImageVector by lazy {
+        strokeIcon("Trash") {
+            moveTo(3f, 6f); lineTo(5f, 6f); lineTo(21f, 6f)
+            moveTo(19f, 6f); lineTo(18f, 20f); arcTo(2f, 2f, 0f, false, true, 16f, 22f)
+            lineTo(8f, 22f); arcTo(2f, 2f, 0f, false, true, 6f, 20f); lineTo(5f, 6f)
+            moveTo(10f, 11f); lineTo(10f, 17f)
+            moveTo(14f, 11f); lineTo(14f, 17f)
+        }
+    }
+
     private fun strokeIcon(
         name: String,
         block: PathBuilder.() -> Unit,

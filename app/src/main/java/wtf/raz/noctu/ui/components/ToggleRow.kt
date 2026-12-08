@@ -68,23 +68,23 @@ fun ToggleRow(
 
             Box(
                 modifier = Modifier
-                    .width(42.dp)
-                    .height(24.dp)
+                    .width(38.dp)
+                    .height(22.dp)
                     .clip(pillShape)
-                    .background(if (checked) colors.accentDim else colors.surfaceRaised)
+                    .background(if (checked) colors.inkStrong else colors.surfaceRaised)
                     .border(
                         width = 1.dp,
-                        color = if (checked) colors.accent else colors.border,
+                        color = if (checked) colors.inkStrong else colors.border,
                         shape = pillShape,
                     ),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Box(
                     modifier = Modifier
-                        .offset(x = if (checked) 20.dp else 3.dp)
-                        .size(18.dp)
+                        .offset(x = if (checked) 18.dp else 2.dp)
+                        .size(16.dp)
                         .clip(CircleShape)
-                        .background(if (checked) colors.accent else colors.inkMuted),
+                        .background(if (checked) colors.ground else colors.inkMuted),
                 )
             }
         }
