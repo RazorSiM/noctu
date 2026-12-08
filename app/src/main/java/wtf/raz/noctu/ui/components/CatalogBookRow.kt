@@ -48,7 +48,7 @@ fun CatalogBookRow(
 ) {
     val colors = NoctuTheme.colors
     val typography = NoctuTheme.typography
-    val pillShape = RoundedCornerShape(NoctuDimens.radiusPill)
+    val btnShape = RoundedCornerShape(NoctuDimens.radiusSm)
 
     val (pillLabel, pillBg, pillBorder, pillText) = when (action) {
         CatalogRowAction.Download -> Quad(
@@ -65,8 +65,8 @@ fun CatalogBookRow(
         )
         CatalogRowAction.Open -> Quad(
             "Open",
-            colors.accentDim,
-            colors.accent,
+            Color.Transparent,
+            colors.border,
             colors.accent,
         )
     }
@@ -88,6 +88,8 @@ fun CatalogBookRow(
                 title = title,
                 coverBitmap = coverBitmap,
                 tone = coverTone,
+                width = 46.dp,
+                height = 69.dp,
             )
 
             Column(
@@ -98,7 +100,7 @@ fun CatalogBookRow(
                     text = title,
                     style = typography.bookTitle,
                     color = colors.inkStrong,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -123,9 +125,9 @@ fun CatalogBookRow(
             Box(
                 modifier = Modifier
                     .height(30.dp)
-                    .clip(pillShape)
+                    .clip(btnShape)
                     .background(pillBg)
-                    .border(1.dp, pillBorder, pillShape)
+                    .border(1.dp, pillBorder, btnShape)
                     .clickable(enabled = action !is CatalogRowAction.Downloading, onClick = onActionClick)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,

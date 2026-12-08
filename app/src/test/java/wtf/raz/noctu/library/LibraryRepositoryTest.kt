@@ -279,6 +279,52 @@ class LibraryRepositoryTest {
         assertHistory(original)
     }
 
+    @Test
+    fun sortsByTitleAuthorAndProgressAndTogglesFinished() = runBlocking {
+        val b1 = BookEntity(
+            id = "1",
+            sourceType = BookSourceType.MANAGED,
+            fileUri = "file:///1.epub",
+            title = "Solaris",
+            author = "Stanislaw Lem",
+            partialMd5 = "m1",
+            filenameHash = "f1",
+            totalCharLength = 1000,
+            progressPercent = 0.2f,
+            status = BookStatus.READING,
+            lastReadAt = 100L,
+        )
+        val b2 = BookEntity(
+            id = "2",
+            sourceType = BookSourceType.MANAGED,
+            fileUri = "file:///2.epub",
+            title = "Dracula",
+            author = "Bram Stoker",
+            partialMd5 = "m2",
+            filenameHash = "f2",
+            totalCharLength = 1000,
+            progressPercent = 0.8f,
+            status = BookStatus.READING,
+            lastReadAt = 200L,
+        )
+        db.bookDao().upsert(b1)
+        db.bookDao().upsert(b2)
+
+        assertEquals(listOf("2", "1"), repo.observeBooks(LibraryFilter.ALL, "", LibrarySort.TITLE).first().map { it.id })
+        assertEquals(listOf("2", "1"), repo.observeBooks(LibraryFilter.ALL, "", LibrarySort.AUTHOR).first().map { it.id })
+        assertEquals(listOf("2", "1"), repo.observeBooks(LibraryFilter.ALL, "", LibrarySort.PROGRESS).first().map { it.id })
+
+        repo.setBookFinished(b1, finished = true)
+        val updated = db.bookDao().getById("1")!!
+        assertEquals(BookStatus.FINISHED, updated.status)
+        assertEquals(1.0f, updated.progressPercent)
+
+        repo.setBookFinished(updated, finished = false)
+        val reset = db.bookDao().getById("1")!!
+        assertEquals(BookStatus.UNREAD, reset.status)
+        assertEquals(0f, reset.progressPercent)
+    }
+
     private suspend fun visibleBooks() = repo.observeBooks(LibraryFilter.ALL, "").first()
 
     private suspend fun saveHistory(book: BookEntity) {

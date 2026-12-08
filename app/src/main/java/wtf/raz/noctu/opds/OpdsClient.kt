@@ -53,6 +53,27 @@ class OpdsClient(
         }
     }
 
+    suspend fun fetchCoverBytes(
+        url: String,
+        basicAuth: CatalogAuth? = null,
+    ): ByteArray? = runCatching {
+        val request = Request.Builder()
+            .url(url)
+            .tag(CatalogAuth::class.java, basicAuth)
+            .header("Accept", "image/*,*/*;q=0.8")
+            .build()
+        httpClient.newCall(request).awaitResponse().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val body = resp.body ?: return@use null
+            val len = body.contentLength()
+            if (len > MAX_COVER_BYTES) return@use null
+            withContext(Dispatchers.IO) {
+                val bytes = body.bytes()
+                if (bytes.size <= MAX_COVER_BYTES) bytes else null
+            }
+        }
+    }.getOrNull()
+
     private suspend fun executeGet(
         url: String,
         basicAuth: CatalogAuth?,
@@ -75,5 +96,9 @@ class OpdsClient(
             }
             FetchResult(body = text, contentType = contentType, finalUrl = finalUrl)
         }
+    }
+
+    private companion object {
+        const val MAX_COVER_BYTES = 2 * 1024 * 1024
     }
 }

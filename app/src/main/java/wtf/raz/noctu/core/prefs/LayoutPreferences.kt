@@ -14,11 +14,14 @@ import kotlinx.coroutines.flow.map
 import wtf.raz.noctu.ui.theme.ReadingTheme
 import java.io.IOException
 
-enum class BundledFont(val displayName: String) {
-    LITERATA("Literata"),
-    SOURCE_SERIF("Source Serif"),
-    DM_SANS("DM Sans"),
-    CUSTOM("Custom"),
+enum class BundledFont(
+    val displayName: String,
+    val category: String,
+) {
+    LITERATA("Literata", "Serif"),
+    SOURCE_SERIF("Source Serif 4", "Serif"),
+    DM_SANS("DM Sans", "Sans"),
+    CUSTOM("Custom", "Custom"),
 }
 
 enum class TextAlignment { JUSTIFIED, LEFT }
@@ -26,12 +29,14 @@ enum class TextAlignment { JUSTIFIED, LEFT }
 /** Global typographic and geometric Layout preferences applied across all Books. */
 data class LayoutPreferences(
     val theme: ReadingTheme = ReadingTheme.OLED_WARM,
+    val lastDarkTheme: ReadingTheme = ReadingTheme.OLED_WARM,
+    val lastLightTheme: ReadingTheme = ReadingTheme.SEPIA,
     val font: BundledFont = BundledFont.LITERATA,
     val customFontPath: String? = null,
     val fontSizeSp: Float = 18f,
     val fontWeight: Int = 450,
-    val lineSpacing: Float = 1.68f,
-    val horizontalMarginDp: Int = 26,
+    val lineSpacing: Float = 1.45f,
+    val horizontalMarginDp: Int = 20,
     val verticalMarginDp: Int = 16,
     val alignment: TextAlignment = TextAlignment.JUSTIFIED,
     val publisherIndents: Boolean = true,
@@ -46,8 +51,14 @@ class LayoutPreferencesRepository(
 
     suspend fun update(transform: (LayoutPreferences) -> LayoutPreferences) {
         dataStore.edit { prefs ->
-            val next = transform(fromPreferences(prefs))
+            val rawNext = transform(fromPreferences(prefs))
+            val next = rawNext.copy(
+                lastDarkTheme = if (rawNext.theme.isDark) rawNext.theme else rawNext.lastDarkTheme,
+                lastLightTheme = if (!rawNext.theme.isDark) rawNext.theme else rawNext.lastLightTheme,
+            )
             prefs[KEY_THEME] = next.theme.name
+            prefs[KEY_LAST_DARK_THEME] = next.lastDarkTheme.name
+            prefs[KEY_LAST_LIGHT_THEME] = next.lastLightTheme.name
             prefs[KEY_FONT] = next.font.name
             if (next.customFontPath != null) {
                 prefs[KEY_CUSTOM_FONT_PATH] = next.customFontPath
@@ -68,25 +79,38 @@ class LayoutPreferencesRepository(
         dataStore.edit { it.clear() }
     }
 
-    private fun fromPreferences(prefs: Preferences): LayoutPreferences = LayoutPreferences(
-        theme = prefs[KEY_THEME]?.let { runCatching { ReadingTheme.valueOf(it) }.getOrNull() }
-            ?: DEFAULT.theme,
-        font = prefs[KEY_FONT]?.let { runCatching { BundledFont.valueOf(it) }.getOrNull() }
-            ?: DEFAULT.font,
-        customFontPath = prefs[KEY_CUSTOM_FONT_PATH],
-        fontSizeSp = prefs[KEY_FONT_SIZE] ?: DEFAULT.fontSizeSp,
-        fontWeight = prefs[KEY_FONT_WEIGHT] ?: DEFAULT.fontWeight,
-        lineSpacing = prefs[KEY_LINE_SPACING] ?: DEFAULT.lineSpacing,
-        horizontalMarginDp = prefs[KEY_H_MARGIN] ?: DEFAULT.horizontalMarginDp,
-        verticalMarginDp = prefs[KEY_V_MARGIN] ?: DEFAULT.verticalMarginDp,
-        alignment = prefs[KEY_ALIGNMENT]?.let { runCatching { TextAlignment.valueOf(it) }.getOrNull() }
-            ?: DEFAULT.alignment,
-        publisherIndents = prefs[KEY_PUBLISHER_INDENTS] ?: DEFAULT.publisherIndents,
-    )
+    private fun fromPreferences(prefs: Preferences): LayoutPreferences {
+        val theme = prefs[KEY_THEME]?.let { runCatching { ReadingTheme.valueOf(it) }.getOrNull() }
+            ?: DEFAULT.theme
+        val lastDark = prefs[KEY_LAST_DARK_THEME]?.let { runCatching { ReadingTheme.valueOf(it) }.getOrNull() }
+            ?.takeIf { it.isDark }
+            ?: if (theme.isDark) theme else DEFAULT.lastDarkTheme
+        val lastLight = prefs[KEY_LAST_LIGHT_THEME]?.let { runCatching { ReadingTheme.valueOf(it) }.getOrNull() }
+            ?.takeIf { !it.isDark }
+            ?: if (!theme.isDark) theme else DEFAULT.lastLightTheme
+        return LayoutPreferences(
+            theme = theme,
+            lastDarkTheme = lastDark,
+            lastLightTheme = lastLight,
+            font = prefs[KEY_FONT]?.let { runCatching { BundledFont.valueOf(it) }.getOrNull() }
+                ?: DEFAULT.font,
+            customFontPath = prefs[KEY_CUSTOM_FONT_PATH],
+            fontSizeSp = prefs[KEY_FONT_SIZE] ?: DEFAULT.fontSizeSp,
+            fontWeight = prefs[KEY_FONT_WEIGHT] ?: DEFAULT.fontWeight,
+            lineSpacing = prefs[KEY_LINE_SPACING] ?: DEFAULT.lineSpacing,
+            horizontalMarginDp = prefs[KEY_H_MARGIN] ?: DEFAULT.horizontalMarginDp,
+            verticalMarginDp = prefs[KEY_V_MARGIN] ?: DEFAULT.verticalMarginDp,
+            alignment = prefs[KEY_ALIGNMENT]?.let { runCatching { TextAlignment.valueOf(it) }.getOrNull() }
+                ?: DEFAULT.alignment,
+            publisherIndents = prefs[KEY_PUBLISHER_INDENTS] ?: DEFAULT.publisherIndents,
+        )
+    }
 
     private companion object {
         val DEFAULT = LayoutPreferences()
         val KEY_THEME = stringPreferencesKey("layout_theme")
+        val KEY_LAST_DARK_THEME = stringPreferencesKey("layout_last_dark_theme")
+        val KEY_LAST_LIGHT_THEME = stringPreferencesKey("layout_last_light_theme")
         val KEY_FONT = stringPreferencesKey("layout_font")
         val KEY_CUSTOM_FONT_PATH = stringPreferencesKey("layout_custom_font_path")
         val KEY_FONT_SIZE = floatPreferencesKey("layout_font_size_sp")

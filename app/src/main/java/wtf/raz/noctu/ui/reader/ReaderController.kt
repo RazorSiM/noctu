@@ -55,7 +55,7 @@ import java.util.UUID
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
-enum class ActiveReaderSheet { NONE, LAYOUT, NAVIGATION }
+enum class ActiveReaderSheet { NONE, LAYOUT, BRIGHTNESS, NAVIGATION }
 
 @Immutable
 data class FootnotePopupState(
@@ -301,7 +301,7 @@ class ReaderController(
                         bookId = book.id,
                         chapterIndex = currentLocation.chapterIndex,
                         charOffset = page.startCharOffset,
-                        label = "$chapterLabel · p. ${_state.value.estimatedBookPage}",
+                        label = "$chapterLabel  p. ${_state.value.estimatedBookPage}",
                         createdAt = System.currentTimeMillis(),
                     ),
                 )

@@ -29,6 +29,7 @@ fun SettingsRow(
     modifier: Modifier = Modifier,
     tone: SettingsRowTone = SettingsRowTone.DEFAULT,
     showDivider: Boolean = true,
+    showChevron: Boolean = true,
 ) {
     val colors = NoctuTheme.colors
     val typography = NoctuTheme.typography
@@ -68,12 +69,14 @@ fun SettingsRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Icon(
-                    imageVector = NoctuIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.inkMuted,
-                    modifier = Modifier.size(15.dp),
-                )
+                if (showChevron) {
+                    Icon(
+                        imageVector = NoctuIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.inkMuted,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
         }
         if (showDivider) {

@@ -171,6 +171,13 @@ object ChapterPaginator {
                         lineSpacing = (layoutPrefs.lineSpacing * 0.85f).coerceAtLeast(1.15f),
                         justify = false,
                     )
+                    // Keep headings with at least two following body lines to prevent orphaned headings at page bottom.
+                    val minFollowingBodyPx = bodyTextPx * layoutPrefs.lineSpacing * 2f
+                    if (current.elements.isNotEmpty() &&
+                        cursorY + headingTopGapPx + layout.height + headingBottomGapPx + minFollowingBodyPx > contentHeightPx
+                    ) {
+                        flushPage(nextStartChar = block.startCharOffset)
+                    }
                     paginateLayout(
                         layout = layout,
                         leftOffsetPx = 0f,
@@ -409,22 +416,39 @@ object ChapterPaginator {
         return ssb
     }
 
+    /**
+     * Converts a CSS-like em line-height ratio (e.g. `1.45f`) into an Android `StaticLayout`
+     * multiplier normalized against [paint]'s intrinsic font metrics.
+     */
+    internal fun computeNormalizedLineSpacingMultiplier(
+        paint: TextPaint,
+        targetEmRatio: Float,
+    ): Float {
+        val fm = paint.fontMetricsInt
+        val naturalLinePx = (fm.descent - fm.ascent + fm.leading).coerceAtLeast(1)
+        val desiredLinePx = paint.textSize * targetEmRatio
+        return (desiredLinePx / naturalLinePx).coerceAtLeast(0.75f)
+    }
+
     private fun buildStaticLayout(
         text: CharSequence,
         paint: TextPaint,
         widthPx: Int,
         lineSpacing: Float,
         justify: Boolean,
-    ): StaticLayout = StaticLayout.Builder.obtain(text, 0, text.length, paint, widthPx)
-        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-        .setLineSpacing(0f, lineSpacing)
-        .setIncludePad(false)
-        .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
-        .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_FULL)
-        .setJustificationMode(
-            if (justify) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE,
-        )
-        .build()
+    ): StaticLayout {
+        val normalizedMultiplier = computeNormalizedLineSpacingMultiplier(paint, lineSpacing)
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint, widthPx)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(0f, normalizedMultiplier)
+            .setIncludePad(false)
+            .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
+            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_FULL)
+            .setJustificationMode(
+                if (justify) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE,
+            )
+            .build()
+    }
 
     private class PageDraft(
         var startCharOffset: Int,

@@ -43,21 +43,32 @@ class PreferencesRepositoryTest {
 
         val defaults = repo.preferences.first()
         assertEquals(ReadingTheme.OLED_WARM, defaults.theme)
+        assertEquals(ReadingTheme.OLED_WARM, defaults.lastDarkTheme)
+        assertEquals(ReadingTheme.SEPIA, defaults.lastLightTheme)
         assertEquals(18f, defaults.fontSizeSp)
+        assertEquals(1.45f, defaults.lineSpacing)
+        assertEquals(20, defaults.horizontalMarginDp)
 
         repo.update {
             it.copy(
-                theme = ReadingTheme.SEPIA,
+                theme = ReadingTheme.DAYLIGHT,
                 fontSizeSp = 21f,
                 alignment = TextAlignment.LEFT,
                 publisherIndents = false,
             )
         }
         val updated = repo.preferences.first()
-        assertEquals(ReadingTheme.SEPIA, updated.theme)
+        assertEquals(ReadingTheme.DAYLIGHT, updated.theme)
+        assertEquals(ReadingTheme.OLED_WARM, updated.lastDarkTheme)
+        assertEquals(ReadingTheme.DAYLIGHT, updated.lastLightTheme)
         assertEquals(21f, updated.fontSizeSp)
         assertEquals(TextAlignment.LEFT, updated.alignment)
         assertFalse(updated.publisherIndents)
+
+        repo.update { it.copy(theme = ReadingTheme.CHARCOAL) }
+        val switchedDark = repo.preferences.first()
+        assertEquals(ReadingTheme.CHARCOAL, switchedDark.lastDarkTheme)
+        assertEquals(ReadingTheme.DAYLIGHT, switchedDark.lastLightTheme)
 
         repo.resetDefaults()
         assertEquals(defaults, repo.preferences.first())

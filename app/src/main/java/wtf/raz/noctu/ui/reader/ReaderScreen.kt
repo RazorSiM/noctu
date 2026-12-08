@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -48,13 +49,13 @@ import wtf.raz.noctu.core.prefs.AppPreferences
 import wtf.raz.noctu.core.prefs.LayoutPreferences
 import wtf.raz.noctu.kosync.KoSyncCoordinator.PullOutcome
 import wtf.raz.noctu.kosync.SyncConflictPrompt
+import wtf.raz.noctu.renderer.PageElement
 import wtf.raz.noctu.renderer.PageHitTester
 import wtf.raz.noctu.renderer.TapAction
 import wtf.raz.noctu.renderer.TapZoneMapper
 import wtf.raz.noctu.renderer.ViewportSpec
 import wtf.raz.noctu.ui.components.StatusLine
 import wtf.raz.noctu.ui.theme.NoctuTheme
-import wtf.raz.noctu.ui.theme.ReadingTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -208,15 +209,16 @@ fun ReaderScreen(
         }
     }
 
-    // Apply Android window brightness for values above Extra-Dim threshold (0.35..1.0).
+    // Apply Android window brightness for values above Extra-Dim threshold (0.35..1.0),
+    // or restore system auto-brightness when brightnessOverride is cleared.
     LaunchedEffect(brightnessOverride) {
-        val level = brightnessOverride ?: return@LaunchedEffect
+        val level = brightnessOverride
         val window = context.findActivity()?.window ?: return@LaunchedEffect
         val lp = window.attributes
-        lp.screenBrightness = if (level <= 0.35f) {
-            0.01f
-        } else {
-            ((level - 0.35f) / 0.65f).coerceIn(0.02f, 1f)
+        lp.screenBrightness = when {
+            level == null -> -1f
+            level <= 0.35f -> 0.01f
+            else -> ((level - 0.35f) / 0.65f).coerceIn(0.02f, 1f)
         }
         window.attributes = lp
     }
@@ -402,7 +404,7 @@ fun ReaderScreen(
                     }
                     val pctInt = (state.progressPercent * 100f).roundToInt()
                     val centerText = if (appPrefs.statusShowBookProgress) {
-                        "${state.estimatedBookPage} / ${state.estimatedTotalPages} · $pctInt%"
+                        "${state.estimatedBookPage} / ${state.estimatedTotalPages}   $pctInt%"
                     } else {
                         ""
                     }
@@ -438,7 +440,7 @@ fun ReaderScreen(
                     isExtraDim = displayBrightness <= 0.35f,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = 14.dp),
+                        .padding(start = 6.dp),
                 )
             }
 
@@ -484,11 +486,7 @@ fun ReaderScreen(
                         controller.openSheet(ActiveReaderSheet.NAVIGATION)
                     },
                     onOpenLayout = { controller.openSheet(ActiveReaderSheet.LAYOUT) },
-                    onCycleTheme = {
-                        val themes = ReadingTheme.entries
-                        val nextTheme = themes[(themes.indexOf(layoutPrefs.theme) + 1) % themes.size]
-                        scope.launch { container.layoutPreferences.update { it.copy(theme = nextTheme) } }
-                    },
+                    onOpenBrightness = { controller.openSheet(ActiveReaderSheet.BRIGHTNESS) },
                     onOpenBookmarks = {
                         navInitialTab = NavSheetTab.BOOKMARKS
                         controller.openSheet(ActiveReaderSheet.NAVIGATION)
@@ -527,9 +525,9 @@ fun ReaderScreen(
                     },
                     onUpload = { runManualSync { uploadProgress(conflict) } },
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = if (state.hudVisible) 64.dp else 12.dp),
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = if (state.hudVisible) 168.dp else 24.dp),
                 )
             }
 
@@ -547,9 +545,34 @@ fun ReaderScreen(
             }
 
             if (state.activeSheet == ActiveReaderSheet.LAYOUT) {
+                val sampleExcerpt = remember(state.currentPage) {
+                    val slice = state.currentPage?.elements?.filterIsInstance<PageElement.TextSlice>()?.firstOrNull()
+                    if (slice == null) {
+                        "Call me Ishmael. Some years ago—never mind how long precisely"
+                    } else {
+                        val start = slice.layout.getLineStart(slice.startLine)
+                        val end = slice.layout.getLineEnd(minOf(slice.endLine, slice.startLine + 1))
+                        slice.layout.text.subSequence(start, end).toString().trim().replace('\n', ' ')
+                    }
+                }
                 LayoutBottomSheet(
                     prefs = layoutPrefs,
                     container = container,
+                    sampleExcerpt = sampleExcerpt,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            if (state.activeSheet == ActiveReaderSheet.BRIGHTNESS) {
+                BrightnessBottomSheet(
+                    prefs = layoutPrefs,
+                    container = container,
+                    brightnessLevel = brightnessOverride ?: 0.55f,
+                    matchSystemBrightness = brightnessOverride == null,
+                    onBrightnessChange = { brightnessOverride = it },
+                    onMatchSystemChange = { match ->
+                        brightnessOverride = if (match) null else 0.55f
+                    },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
