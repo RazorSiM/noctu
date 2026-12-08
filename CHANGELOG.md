@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/RazorSiM/noctu/compare/v0.2.0...v0.3.0) (2026-12-08)
+
+
+### Features
+
+* implement Noctu v2 UI redesign and fix line-spacing pagination ([#3](https://github.com/RazorSiM/noctu/issues/3)) ([3515cd1](https://github.com/RazorSiM/noctu/commit/3515cd17373bd3cfd94ef8f615828d5de5fbb94a))
+
 ## [0.2.0](https://github.com/RazorSiM/noctu/compare/v0.1.0...v0.2.0) (2026-12-07)
 
 
