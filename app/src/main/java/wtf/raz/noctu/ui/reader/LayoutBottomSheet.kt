@@ -58,6 +58,7 @@ import wtf.raz.noctu.ui.theme.NoctuTheme
 import wtf.raz.noctu.ui.theme.ReadingTheme
 import wtf.raz.noctu.ui.theme.colorsForTheme
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val DEFAULT_TYPEFACE_SAMPLE = "Call me Ishmael. Some years ago—never mind how long precisely"
@@ -282,12 +283,12 @@ fun LayoutBottomSheet(
 
                 SliderControl(
                     label = "Spacing",
-                    formattedValue = "%.2f×".format(prefs.lineSpacing),
+                    formattedValue = if (abs(prefs.lineSpacing - 1f) < 0.005f) "1×" else "%.2f×".format(prefs.lineSpacing),
                     value = prefs.lineSpacing,
-                    valueRange = 1.15f..1.85f,
+                    valueRange = 1.00f..1.85f,
                     step = 0.05f,
                     onValueChange = { v ->
-                        val snapped = (v * 20f).roundToInt() / 20f
+                        val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(1.00f, 1.85f)
                         scope.launch { container.layoutPreferences.update { it.copy(lineSpacing = snapped) } }
                     },
                 )

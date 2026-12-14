@@ -218,7 +218,7 @@ fun ReaderScreen(
         lp.screenBrightness = when {
             level == null -> -1f
             level <= 0.35f -> 0.01f
-            else -> ((level - 0.35f) / 0.65f).coerceIn(0.02f, 1f)
+            else -> ((level - 0.35f) / 0.65f).coerceIn(0.01f, 1f)
         }
         window.attributes = lp
     }
@@ -344,7 +344,7 @@ fun ReaderScreen(
                                         if (leftEdgeDragging) {
                                             val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.7f)
                                             val current = brightnessOverride ?: 0.55f
-                                            brightnessOverride = (current + delta).coerceIn(0.02f, 1f)
+                                            brightnessOverride = (current + delta).coerceIn(0.01f, 1f)
                                             brightnessHudVisible = true
                                         } else {
                                             dragAccumX += dragAmount.x
