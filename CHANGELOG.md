@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/RazorSiM/noctu/compare/v0.3.1...v0.3.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* allow 1x line spacing and 1% brightness minimums ([#7](https://github.com/RazorSiM/noctu/issues/7)) ([8e0959b](https://github.com/RazorSiM/noctu/commit/8e0959b7c01af915cc3d9f7f78a67304907261ed))
+
 ## [0.3.1](https://github.com/RazorSiM/noctu/compare/v0.3.0...v0.3.1) (2026-12-14)
 
 
