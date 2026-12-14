@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/RazorSiM/noctu/compare/v0.3.0...v0.3.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* emit DOM-accurate CREngine XPointers for KoSync ([#5](https://github.com/RazorSiM/noctu/issues/5)) ([d22d3be](https://github.com/RazorSiM/noctu/commit/d22d3be749a7bcc3c4afc46052e476fced6a8a51))
+
 ## [0.3.0](https://github.com/RazorSiM/noctu/compare/v0.2.0...v0.3.0) (2026-12-08)
 
 
