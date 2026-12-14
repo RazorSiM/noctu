@@ -68,15 +68,25 @@ data class StyledRun(
     val linkTarget: LinkTarget? = null,
 )
 
+data class DomTextAnchor(
+    val startOffsetInBlock: Int,
+    val textLength: Int,
+    val domPath: String,
+)
+
 sealed interface BookBlock {
     val htmlId: String?
     val startCharOffset: Int
+    val domPath: String?
+    val textAnchors: List<DomTextAnchor>
 
     data class Heading(
         val level: Int,
         val runs: List<StyledRun>,
         override val htmlId: String? = null,
         override val startCharOffset: Int = 0,
+        override val domPath: String? = null,
+        override val textAnchors: List<DomTextAnchor> = emptyList(),
     ) : BookBlock
 
     data class Paragraph(
@@ -84,12 +94,16 @@ sealed interface BookBlock {
         val firstAfterHeading: Boolean = false,
         override val htmlId: String? = null,
         override val startCharOffset: Int = 0,
+        override val domPath: String? = null,
+        override val textAnchors: List<DomTextAnchor> = emptyList(),
     ) : BookBlock
 
     data class Blockquote(
         val runs: List<StyledRun>,
         override val htmlId: String? = null,
         override val startCharOffset: Int = 0,
+        override val domPath: String? = null,
+        override val textAnchors: List<DomTextAnchor> = emptyList(),
     ) : BookBlock
 
     data class ListBlock(
@@ -97,6 +111,8 @@ sealed interface BookBlock {
         val ordered: Boolean,
         override val htmlId: String? = null,
         override val startCharOffset: Int = 0,
+        override val domPath: String? = null,
+        override val textAnchors: List<DomTextAnchor> = emptyList(),
     ) : BookBlock
 
     data class ImageBlock(
@@ -104,17 +120,23 @@ sealed interface BookBlock {
         val alt: String,
         override val htmlId: String? = null,
         override val startCharOffset: Int = 0,
+        override val domPath: String? = null,
+        override val textAnchors: List<DomTextAnchor> = emptyList(),
     ) : BookBlock
 
     data class SimpleTable(
         val rows: List<List<String>>,
         override val htmlId: String? = null,
         override val startCharOffset: Int = 0,
+        override val domPath: String? = null,
+        override val textAnchors: List<DomTextAnchor> = emptyList(),
     ) : BookBlock
 
     data class HorizontalRule(
         override val htmlId: String? = null,
         override val startCharOffset: Int = 0,
+        override val domPath: String? = null,
+        override val textAnchors: List<DomTextAnchor> = emptyList(),
     ) : BookBlock
 }
 
