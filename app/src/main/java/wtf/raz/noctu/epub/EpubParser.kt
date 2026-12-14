@@ -115,7 +115,7 @@ object EpubParser {
         val rawBlocks = ArrayList<BookBlock>()
         val state = ParseState()
         for (child in body.children()) {
-            extractBlocks(child, spineItem.href, rawBlocks, footnotesById, state)
+            extractBlocks(child, body, spineItem.href, rawBlocks, footnotesById, state)
         }
 
         // Assign deterministic character offsets across blocks.
@@ -295,6 +295,7 @@ object EpubParser {
 
     private fun extractBlocks(
         element: Element,
+        body: Element,
         chapterHref: String,
         out: MutableList<BookBlock>,
         footnotesById: MutableMap<String, String>,
@@ -316,7 +317,15 @@ object EpubParser {
             "h1", "h2", "h3", "h4", "h5", "h6" -> {
                 val runs = collectRuns(element, chapterHref)
                 if (runs.isNotEmpty()) {
-                    out.add(BookBlock.Heading(level = tag.drop(1).toInt(), runs = runs, htmlId = id))
+                    out.add(
+                        BookBlock.Heading(
+                            level = tag.drop(1).toInt(),
+                            runs = runs,
+                            htmlId = id,
+                            domPath = buildDomPath(body, element),
+                            textAnchors = collectTextAnchors(element, body),
+                        ),
+                    )
                     state.lastWasHeading = true
                 }
             }
@@ -325,7 +334,7 @@ object EpubParser {
                 val childImages = element.select("> img, > a > img, > svg image")
                 if (childImages.isNotEmpty() && element.text().isBlank()) {
                     childImages.forEach { img ->
-                        extractImage(img, chapterHref, id)?.let(out::add)
+                        extractImage(img, body, chapterHref, id)?.let(out::add)
                     }
                 } else {
                     val runs = collectRuns(element, chapterHref)
@@ -335,6 +344,8 @@ object EpubParser {
                                 runs = runs,
                                 firstAfterHeading = state.lastWasHeading,
                                 htmlId = id,
+                                domPath = buildDomPath(body, element),
+                                textAnchors = collectTextAnchors(element, body),
                             ),
                         )
                         state.lastWasHeading = false
@@ -345,23 +356,45 @@ object EpubParser {
             "blockquote" -> {
                 val runs = collectRuns(element, chapterHref)
                 if (runs.isNotEmpty()) {
-                    out.add(BookBlock.Blockquote(runs = runs, htmlId = id))
+                    out.add(
+                        BookBlock.Blockquote(
+                            runs = runs,
+                            htmlId = id,
+                            domPath = buildDomPath(body, element),
+                            textAnchors = collectTextAnchors(element, body),
+                        ),
+                    )
                     state.lastWasHeading = false
                 }
             }
 
             "ul", "ol" -> {
-                val items = element.children()
-                    .filter { it.tagName().equals("li", ignoreCase = true) }
-                    .mapNotNull { li -> collectRuns(li, chapterHref).takeIf { it.isNotEmpty() } }
+                val items = ArrayList<List<StyledRun>>()
+                val anchors = ArrayList<DomTextAnchor>()
+                var itemOffset = 0
+                for (li in element.children()) {
+                    if (!li.tagName().equals("li", ignoreCase = true)) continue
+                    val runs = collectRuns(li, chapterHref).takeIf { it.isNotEmpty() } ?: continue
+                    items.add(runs)
+                    anchors.addAll(collectTextAnchors(li, body, initialOffset = itemOffset))
+                    itemOffset += runs.sumOf { it.text.length } + 1
+                }
                 if (items.isNotEmpty()) {
-                    out.add(BookBlock.ListBlock(items = items, ordered = tag == "ol", htmlId = id))
+                    out.add(
+                        BookBlock.ListBlock(
+                            items = items,
+                            ordered = tag == "ol",
+                            htmlId = id,
+                            domPath = buildDomPath(body, element),
+                            textAnchors = anchors,
+                        ),
+                    )
                     state.lastWasHeading = false
                 }
             }
 
             "img" -> {
-                extractImage(element, chapterHref, id)?.let {
+                extractImage(element, body, chapterHref, id)?.let {
                     out.add(it)
                     state.lastWasHeading = false
                 }
@@ -370,7 +403,7 @@ object EpubParser {
             "svg" -> {
                 val svgImg = element.selectFirst("image")
                 if (svgImg != null) {
-                    extractImage(svgImg, chapterHref, id)?.let {
+                    extractImage(svgImg, body, chapterHref, id)?.let {
                         out.add(it)
                         state.lastWasHeading = false
                     }
@@ -383,13 +416,19 @@ object EpubParser {
                     cells.takeIf { it.isNotEmpty() }
                 }
                 if (rows.isNotEmpty()) {
-                    out.add(BookBlock.SimpleTable(rows = rows, htmlId = id))
+                    out.add(
+                        BookBlock.SimpleTable(
+                            rows = rows,
+                            htmlId = id,
+                            domPath = buildDomPath(body, element),
+                        ),
+                    )
                     state.lastWasHeading = false
                 }
             }
 
             "hr" -> {
-                out.add(BookBlock.HorizontalRule(htmlId = id))
+                out.add(BookBlock.HorizontalRule(htmlId = id, domPath = buildDomPath(body, element)))
                 state.lastWasHeading = false
             }
 
@@ -400,7 +439,7 @@ object EpubParser {
                 if (hasBlockChildren) {
                     val startSize = out.size
                     for (child in element.children()) {
-                        extractBlocks(child, chapterHref, out, footnotesById, state)
+                        extractBlocks(child, body, chapterHref, out, footnotesById, state)
                     }
                     if (id != null && out.size > startSize && out[startSize].htmlId == null) {
                         out[startSize] = out[startSize].withHtmlId(id)
@@ -413,6 +452,8 @@ object EpubParser {
                                 runs = runs,
                                 firstAfterHeading = state.lastWasHeading,
                                 htmlId = id,
+                                domPath = buildDomPath(body, element),
+                                textAnchors = collectTextAnchors(element, body),
                             ),
                         )
                         state.lastWasHeading = false
@@ -422,13 +463,110 @@ object EpubParser {
         }
     }
 
-    private fun extractImage(img: Element, chapterHref: String, fallbackId: String?): BookBlock.ImageBlock? {
+    private fun extractImage(img: Element, body: Element, chapterHref: String, fallbackId: String?): BookBlock.ImageBlock? {
         val rawSrc = img.attr("src").ifBlank { img.attr("xlink:href") }.ifBlank { img.attr("href") }.trim()
         if (rawSrc.isEmpty() || rawSrc.startsWith("data:", ignoreCase = true)) return null
         val resolved = EpubPathUtils.resolveRelative(chapterHref, rawSrc)
         val alt = img.attr("alt").trim()
         val id = img.id().trim().takeIf { it.isNotEmpty() } ?: fallbackId
-        return BookBlock.ImageBlock(href = resolved, alt = alt, htmlId = id)
+        return BookBlock.ImageBlock(
+            href = resolved,
+            alt = alt,
+            htmlId = id,
+            domPath = buildDomPath(body, img),
+        )
+    }
+
+    private class TextAnchorState(var offset: Int, var seenNonEmpty: Boolean = false)
+
+    private fun collectTextAnchors(root: Element, body: Element, initialOffset: Int = 0): List<DomTextAnchor> {
+        val anchors = ArrayList<DomTextAnchor>()
+        val state = TextAnchorState(offset = initialOffset)
+        walkTextAnchors(root, body, anchors, state)
+        return anchors
+    }
+
+    private fun walkTextAnchors(
+        node: Node,
+        body: Element,
+        out: MutableList<DomTextAnchor>,
+        state: TextAnchorState,
+    ) {
+        when (node) {
+            is TextNode -> {
+                val normalized = normalizeWhitespace(node.wholeText)
+                if (normalized.isEmpty()) return
+                val effective = if (!state.seenNonEmpty) normalized.trimStart() else normalized
+                if (effective.isEmpty()) return
+                state.seenNonEmpty = true
+                val path = buildDomPath(body, node)
+                if (path != null) {
+                    out.add(
+                        DomTextAnchor(
+                            startOffsetInBlock = state.offset,
+                            textLength = effective.length,
+                            domPath = path,
+                        ),
+                    )
+                }
+                state.offset += effective.length
+            }
+
+            is Element -> {
+                val tag = node.tagName().lowercase()
+                if (tag == "img") return
+                if (tag == "br") {
+                    state.offset += 1
+                    return
+                }
+                for (child in node.childNodes()) {
+                    walkTextAnchors(child, body, out, state)
+                }
+            }
+        }
+    }
+
+    /** Builds a CREngine-style DOM path relative to `<body>` (e.g. `section/div/p[5]/text()`). */
+    private fun buildDomPath(body: Element, node: Node): String? {
+        val segments = ArrayList<String>()
+        var current: Node? = node
+        while (current != null && current !== body) {
+            when (current) {
+                is Element -> {
+                    val tag = current.tagName().lowercase()
+                    val parentEl = current.parent() as? Element
+                    val sameTagSiblings = parentEl?.children()?.filter { it.tagName().lowercase() == tag }.orEmpty()
+                    val segment = if (sameTagSiblings.size <= 1) {
+                        tag
+                    } else {
+                        val index = sameTagSiblings.indexOfFirst { it === current } + 1
+                        if (index <= 0) return null
+                        "$tag[$index]"
+                    }
+                    segments.add(segment)
+                }
+
+                is TextNode -> {
+                    val parentEl = current.parent() as? Element
+                    val nonBlankTextSiblings = parentEl?.textNodes()
+                        ?.filter { normalizeWhitespace(it.wholeText).isNotBlank() }
+                        .orEmpty()
+                    val segment = if (nonBlankTextSiblings.size <= 1) {
+                        "text()"
+                    } else {
+                        val index = nonBlankTextSiblings.indexOfFirst { it === current } + 1
+                        if (index <= 0) return null
+                        "text()[$index]"
+                    }
+                    segments.add(segment)
+                }
+
+                else -> return null
+            }
+            current = current.parent()
+        }
+        if (current !== body || segments.isEmpty()) return null
+        return segments.asReversed().joinToString("/")
     }
 
     private data class InlineStyle(

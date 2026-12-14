@@ -16,7 +16,7 @@ data class BookLocation(
 object KoSyncLocationMapper {
     private val DOC_FRAGMENT_REGEX = Regex("""DocFragment\[(\d+)]""")
     private val PARAGRAPH_REGEX = Regex("""/p\[(\d+)]""")
-    private val TEXT_OFFSET_REGEX = Regex("""text\(\)\.(\d+)""")
+    private val TEXT_OFFSET_REGEX = Regex("""text\(\)(?:\[\d+])?\.(\d+)""")
 
     fun toPercentage(location: BookLocation, chapterCharCounts: List<Int>): Float {
         if (chapterCharCounts.isEmpty()) return 0f
@@ -57,6 +57,19 @@ object KoSyncLocationMapper {
         if (blockIdx < 0) blockIdx = 0
         val block = blocks[blockIdx]
         val offsetInBlock = (location.charOffset - block.startCharOffset).coerceAtLeast(0)
+
+        if (block.textAnchors.isNotEmpty()) {
+            val anchor = block.textAnchors.lastOrNull { it.startOffsetInBlock <= offsetInBlock }
+                ?: block.textAnchors.first()
+            val localOffset = (offsetInBlock - anchor.startOffsetInBlock).coerceIn(0, anchor.textLength)
+            return "/body/DocFragment[$docIndex]/body/${anchor.domPath}.$localOffset"
+        }
+
+        val domPath = block.domPath
+        if (!domPath.isNullOrBlank()) {
+            return "/body/DocFragment[$docIndex]/body/$domPath"
+        }
+
         val paraNumber = blocks.take(blockIdx + 1)
             .count { it is BookBlock.Paragraph || it is BookBlock.Heading || it is BookBlock.Blockquote }
             .coerceAtLeast(1)
