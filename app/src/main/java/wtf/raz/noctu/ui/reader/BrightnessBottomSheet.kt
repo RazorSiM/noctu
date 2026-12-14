@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,7 +59,7 @@ fun BrightnessBottomSheet(
     val colors = NoctuTheme.colors
     val typography = NoctuTheme.typography
     val scope = rememberCoroutineScope()
-    val clamped = brightnessLevel.coerceIn(0.02f, 1f)
+    val clamped = brightnessLevel.coerceIn(0.01f, 1f)
     val isExtraDim = !matchSystemBrightness && clamped <= 0.35f
     val pct = (clamped * 100f).roundToInt()
 
@@ -164,20 +165,21 @@ fun BrightnessBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(28.dp)
+                .testTag("brightness_bar")
                 .clip(barShape)
                 .background(colors.ground)
                 .border(1.dp, colors.border, barShape)
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
                         val width = size.width.coerceAtLeast(1)
-                        onBrightnessChange((offset.x / width).coerceIn(0.02f, 1f))
+                        onBrightnessChange((offset.x / width).coerceIn(0.01f, 1f))
                     }
                 }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures { change, _ ->
                         change.consume()
                         val width = size.width.coerceAtLeast(1)
-                        onBrightnessChange((change.position.x / width).coerceIn(0.02f, 1f))
+                        onBrightnessChange((change.position.x / width).coerceIn(0.01f, 1f))
                     }
                 },
         ) {
