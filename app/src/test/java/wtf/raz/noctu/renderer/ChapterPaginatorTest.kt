@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import wtf.raz.noctu.core.prefs.HyphenationMode
 import wtf.raz.noctu.core.prefs.LayoutPreferences
 import wtf.raz.noctu.epub.BookBlock
 import wtf.raz.noctu.epub.LinkTarget
@@ -315,5 +316,41 @@ class ChapterPaginatorTest {
             .joinToString(" ") { it.layout.text.toString() }
         assertTrue("Expected Chapter II on page 2", page2Text.contains("Chapter II"))
         assertTrue("Expected following prose on page 2", page2Text.contains("Following prose"))
+    }
+
+    @Test
+    fun paginatesWithLanguageTagAndHyphenationModes() {
+        val chapter = ParsedChapter(
+            spineIndex = 0,
+            href = "ch1.xhtml",
+            title = "Capitol",
+            blocks = listOf(
+                BookBlock.Paragraph(
+                    runs = listOf(StyledRun("Straordinariamente incomprensibile precipitevolissimevolmente.")),
+                    firstAfterHeading = true,
+                    startCharOffset = 0,
+                ),
+            ),
+            footnotesById = emptyMap(),
+            totalChars = 64,
+        )
+        val pagesOff = ChapterPaginator.paginate(
+            chapter = chapter,
+            layoutPrefs = LayoutPreferences(hyphenation = HyphenationMode.OFF),
+            colors = OledWarmColors,
+            viewport = viewport,
+            typeface = Typeface.SERIF,
+            languageTag = "it-IT",
+        )
+        val pagesFull = ChapterPaginator.paginate(
+            chapter = chapter,
+            layoutPrefs = LayoutPreferences(hyphenation = HyphenationMode.FULL),
+            colors = OledWarmColors,
+            viewport = viewport,
+            typeface = Typeface.SERIF,
+            languageTag = "it-IT",
+        )
+        assertTrue(pagesOff.isNotEmpty())
+        assertTrue(pagesFull.isNotEmpty())
     }
 }

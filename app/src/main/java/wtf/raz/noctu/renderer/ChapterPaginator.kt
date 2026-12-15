@@ -14,6 +14,7 @@ import android.text.style.StyleSpan
 import android.text.style.SuperscriptSpan
 import android.text.style.TypefaceSpan
 import androidx.compose.ui.graphics.toArgb
+import wtf.raz.noctu.core.prefs.HyphenationMode
 import wtf.raz.noctu.core.prefs.LayoutPreferences
 import wtf.raz.noctu.core.prefs.TextAlignment
 import wtf.raz.noctu.epub.BookBlock
@@ -21,6 +22,7 @@ import wtf.raz.noctu.epub.LinkTarget
 import wtf.raz.noctu.epub.ParsedChapter
 import wtf.raz.noctu.epub.StyledRun
 import wtf.raz.noctu.ui.theme.NoctuColors
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -35,17 +37,24 @@ object ChapterPaginator {
         viewport: ViewportSpec,
         typeface: Typeface,
         imageAspectRatio: (String) -> Float? = { null },
+        languageTag: String? = null,
     ): List<RenderedPage> {
         val hMarginPx = (layoutPrefs.horizontalMarginDp * viewport.density).roundToInt()
         val vMarginPx = (layoutPrefs.verticalMarginDp * viewport.density).roundToInt()
         val contentWidthPx = (viewport.widthPx - 2 * hMarginPx).coerceAtLeast(100)
         val contentHeightPx = (viewport.heightPx - 2 * vMarginPx).coerceAtLeast(100)
 
+        val resolvedLocale = languageTag?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { Locale.forLanguageTag(it) }
+            ?.takeIf { it.language.isNotEmpty() }
+            ?: Locale.getDefault()
+
         val bodyTextPx = layoutPrefs.fontSizeSp * viewport.scaledDensity
         val bodyPaint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
             this.typeface = typeface
             textSize = bodyTextPx
             color = colors.ink.toArgb()
+            textLocale = resolvedLocale
             TypefaceResolver.applyWeightVariation(this, layoutPrefs.fontWeight)
         }
 
@@ -170,6 +179,7 @@ object ChapterPaginator {
                         widthPx = contentWidthPx,
                         lineSpacing = (layoutPrefs.lineSpacing * 0.85f).coerceAtLeast(1.15f),
                         justify = false,
+                        hyphenation = HyphenationMode.OFF,
                     )
                     // Keep headings with at least two following body lines to prevent orphaned headings at page bottom.
                     val minFollowingBodyPx = bodyTextPx * layoutPrefs.lineSpacing * 2f
@@ -201,6 +211,7 @@ object ChapterPaginator {
                         widthPx = contentWidthPx,
                         lineSpacing = layoutPrefs.lineSpacing,
                         justify = layoutPrefs.alignment == TextAlignment.JUSTIFIED,
+                        hyphenation = layoutPrefs.hyphenation,
                     )
                     paginateLayout(
                         layout = layout,
@@ -225,6 +236,7 @@ object ChapterPaginator {
                         widthPx = quoteWidth,
                         lineSpacing = layoutPrefs.lineSpacing,
                         justify = layoutPrefs.alignment == TextAlignment.JUSTIFIED,
+                        hyphenation = layoutPrefs.hyphenation,
                     )
                     paginateLayout(
                         layout = layout,
@@ -253,6 +265,7 @@ object ChapterPaginator {
                             widthPx = contentWidthPx,
                             lineSpacing = layoutPrefs.lineSpacing,
                             justify = false,
+                            hyphenation = layoutPrefs.hyphenation,
                         )
                         paginateLayout(
                             layout = layout,
@@ -311,6 +324,7 @@ object ChapterPaginator {
                         widthPx = contentWidthPx,
                         lineSpacing = 1.35f,
                         justify = false,
+                        hyphenation = HyphenationMode.OFF,
                     )
                     paginateLayout(
                         layout = layout,
@@ -436,14 +450,20 @@ object ChapterPaginator {
         widthPx: Int,
         lineSpacing: Float,
         justify: Boolean,
+        hyphenation: HyphenationMode = HyphenationMode.FULL,
     ): StaticLayout {
         val normalizedMultiplier = computeNormalizedLineSpacingMultiplier(paint, lineSpacing)
+        val hyphenationFreq = when (hyphenation) {
+            HyphenationMode.FULL -> Layout.HYPHENATION_FREQUENCY_FULL
+            HyphenationMode.NORMAL -> Layout.HYPHENATION_FREQUENCY_NORMAL
+            HyphenationMode.OFF -> Layout.HYPHENATION_FREQUENCY_NONE
+        }
         return StaticLayout.Builder.obtain(text, 0, text.length, paint, widthPx)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setLineSpacing(0f, normalizedMultiplier)
             .setIncludePad(false)
             .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
-            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_FULL)
+            .setHyphenationFrequency(hyphenationFreq)
             .setJustificationMode(
                 if (justify) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE,
             )

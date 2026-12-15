@@ -702,7 +702,10 @@ private fun StatusLineConfigDialog(
         ) {
             if (prefs.statusLineVisible) {
                 StatusLine(
-                    chapterText = if (prefs.statusShowChapterLeft) "6 left in ch." else "",
+                    chapterText = buildList {
+                        if (prefs.statusShowChapterLeft) add("6 left in ch.")
+                        if (prefs.statusShowTimeLeft) add("~5m")
+                    }.joinToString(" · "),
                     bookText = if (prefs.statusShowBookProgress) "142 / 380   37%" else "",
                     metaText = buildList {
                         if (prefs.statusShowBattery) add("84%")
@@ -724,6 +727,7 @@ private fun StatusLineConfigDialog(
 
         ToggleRow("Show status line", prefs.statusLineVisible, { v -> onUpdate { it.copy(statusLineVisible = v) } })
         ToggleRow("Chapter pages left", prefs.statusShowChapterLeft, { v -> onUpdate { it.copy(statusShowChapterLeft = v) } })
+        ToggleRow("Chapter time left", prefs.statusShowTimeLeft, { v -> onUpdate { it.copy(statusShowTimeLeft = v) } })
         ToggleRow("Book page and percentage", prefs.statusShowBookProgress, { v -> onUpdate { it.copy(statusShowBookProgress = v) } })
         ToggleRow("Battery level", prefs.statusShowBattery, { v -> onUpdate { it.copy(statusShowBattery = v) } })
         ToggleRow("Clock", prefs.statusShowClock, { v -> onUpdate { it.copy(statusShowClock = v) } })
@@ -740,6 +744,7 @@ private fun statusSummary(prefs: AppPreferences): String {
     if (!prefs.statusLineVisible) return "Hidden"
     return buildList {
         if (prefs.statusShowChapterLeft) add("Ch. left")
+        if (prefs.statusShowTimeLeft) add("Time left")
         if (prefs.statusShowBookProgress) add("Page %")
         if (prefs.statusShowBattery) add("Battery")
         if (prefs.statusShowClock) add("Clock")

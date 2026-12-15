@@ -18,6 +18,8 @@ data class EpubMetadata(
     val language: String? = null,
     val description: String? = null,
     val coverHref: String? = null,
+    val series: String? = null,
+    val seriesIndex: Float? = null,
 ) {
     val authorDisplay: String
         get() = if (authors.isEmpty()) "Unknown author" else authors.joinToString(", ")

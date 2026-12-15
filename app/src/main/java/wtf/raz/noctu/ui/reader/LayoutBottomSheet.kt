@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +46,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import wtf.raz.noctu.AppContainer
 import wtf.raz.noctu.core.prefs.BundledFont
+import wtf.raz.noctu.core.prefs.HyphenationMode
 import wtf.raz.noctu.core.prefs.LayoutPreferences
 import wtf.raz.noctu.core.prefs.TextAlignment
+import wtf.raz.noctu.core.prefs.resolvedTheme
 import wtf.raz.noctu.renderer.TypefaceResolver
 import wtf.raz.noctu.ui.components.NoctuIcons
 import wtf.raz.noctu.ui.components.SliderControl
@@ -172,18 +175,23 @@ fun LayoutBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // 5 theme swatches
+                val activeTheme = prefs.resolvedTheme(isSystemInDarkTheme())
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ReadingTheme.entries.forEach { theme ->
                         val swatchColors = colorsForTheme(theme)
-                        val selected = prefs.theme == theme
+                        val selected = activeTheme == theme
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable {
-                                    scope.launch { container.layoutPreferences.update { it.copy(theme = theme) } }
+                                    scope.launch {
+                                        container.layoutPreferences.update {
+                                            it.copy(autoTheme = false, theme = theme)
+                                        }
+                                    }
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -334,6 +342,31 @@ fun LayoutBottomSheet(
                                 scope.launch { container.layoutPreferences.update { it.copy(alignment = TextAlignment.LEFT) } }
                             },
                         )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = "Hyphenation", style = typography.uiBase, color = colors.inkStrong)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(NoctuDimens.radiusSm))
+                            .background(colors.ground)
+                            .border(1.dp, colors.border, RoundedCornerShape(NoctuDimens.radiusSm))
+                            .padding(2.dp),
+                    ) {
+                        HyphenationMode.entries.forEach { mode ->
+                            AlignmentSegItem(
+                                label = mode.label,
+                                active = prefs.hyphenation == mode,
+                                onClick = {
+                                    scope.launch { container.layoutPreferences.update { it.copy(hyphenation = mode) } }
+                                },
+                            )
+                        }
                     }
                 }
 

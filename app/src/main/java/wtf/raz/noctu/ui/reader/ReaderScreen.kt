@@ -1,8 +1,15 @@
 package wtf.raz.noctu.ui.reader
 
+import android.app.SearchManager
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -47,6 +54,7 @@ import kotlinx.coroutines.launch
 import wtf.raz.noctu.AppContainer
 import wtf.raz.noctu.core.prefs.AppPreferences
 import wtf.raz.noctu.core.prefs.LayoutPreferences
+import wtf.raz.noctu.core.prefs.resolvedTheme
 import wtf.raz.noctu.kosync.KoSyncCoordinator.PullOutcome
 import wtf.raz.noctu.kosync.SyncConflictPrompt
 import wtf.raz.noctu.renderer.PageElement
@@ -88,8 +96,24 @@ fun ReaderScreen(
 
     var navInitialTab by remember { mutableStateOf(NavSheetTab.CONTENTS) }
     var manualSyncRunning by remember(controller) { mutableStateOf(false) }
-    var brightnessOverride by remember { mutableStateOf<Float?>(null) } // 0..0.35 = Extra-Dim, 0.35..1.0 = system brightness
+    var brightnessDragPreview by remember { mutableStateOf<Float?>(null) }
+    var isDraggingBrightness by remember { mutableStateOf(false) }
+    val brightnessOverride = if (isDraggingBrightness) brightnessDragPreview else appPrefs.brightnessOverride
     var brightnessHudVisible by remember { mutableStateOf(false) }
+
+    val isSystemDark = isSystemInDarkTheme()
+    val resolvedTheme = layoutPrefs.resolvedTheme(isSystemDark)
+    LaunchedEffect(isSystemDark) {
+        controller.updateSystemDark(isSystemDark)
+    }
+
+    fun persistBrightness(value: Float?) {
+        val clamped = value?.coerceIn(0.01f, 1f)
+        brightnessDragPreview = clamped
+        scope.launch {
+            container.appPreferences.update { it.copy(brightnessOverride = clamped) }
+        }
+    }
 
     val sync = container.koSyncCoordinator
     val heldUpload by remember(container, bookId) {
@@ -231,7 +255,7 @@ fun ReaderScreen(
         }
     }
 
-    NoctuTheme(theme = layoutPrefs.theme) {
+    NoctuTheme(theme = resolvedTheme) {
         val colors = NoctuTheme.colors
         val density = LocalDensity.current
         val systemStatus = rememberSystemStatus()
@@ -287,50 +311,73 @@ fun ReaderScreen(
                                 state.currentPage,
                                 state.activeSheet,
                                 state.hudVisible,
+                                state.wordLookup,
                                 appPrefs.tapZonePreset,
                                 layoutPrefs.horizontalMarginDp,
                                 layoutPrefs.verticalMarginDp,
                             ) {
-                                detectTapGestures { offset ->
-                                    if (state.activeSheet != ActiveReaderSheet.NONE) {
-                                        controller.dismissSheet()
-                                        return@detectTapGestures
-                                    }
-                                    val page = state.currentPage
-                                    if (!state.hudVisible && page != null) {
-                                        when (
-                                            val hit = PageHitTester.hitTest(
-                                                page = page,
-                                                xPx = offset.x,
-                                                yPx = offset.y,
-                                                horizontalMarginPx = hMarginPx,
-                                                verticalMarginPx = vMarginPx,
-                                            )
-                                        ) {
-                                            is PageHitTester.HitResult.FootnoteHit -> {
-                                                controller.openFootnote(hit.href, hit.fragmentId)
-                                                return@detectTapGestures
-                                            }
-                                            is PageHitTester.HitResult.InternalLinkHit -> {
-                                                controller.openInternalLink(hit.href, hit.fragmentId)
-                                                return@detectTapGestures
-                                            }
-                                            is PageHitTester.HitResult.ImageHit -> {
-                                                controller.openImageViewer(hit.href, hit.alt)
-                                                return@detectTapGestures
-                                            }
-                                            else -> Unit
+                                detectTapGestures(
+                                    onLongPress = { offset ->
+                                        if (state.activeSheet != ActiveReaderSheet.NONE || state.hudVisible) {
+                                            return@detectTapGestures
                                         }
-                                    }
+                                        val page = state.currentPage ?: return@detectTapGestures
+                                        val hit = PageHitTester.hitTest(
+                                            page = page,
+                                            xPx = offset.x,
+                                            yPx = offset.y,
+                                            horizontalMarginPx = hMarginPx,
+                                            verticalMarginPx = vMarginPx,
+                                        )
+                                        if (hit is PageHitTester.HitResult.WordHit) {
+                                            controller.openWordLookup(hit.word, hit.boundsPx)
+                                        }
+                                    },
+                                    onTap = { offset ->
+                                        if (state.activeSheet != ActiveReaderSheet.NONE) {
+                                            controller.dismissSheet()
+                                            return@detectTapGestures
+                                        }
+                                        if (state.wordLookup != null) {
+                                            controller.dismissWordLookup()
+                                            return@detectTapGestures
+                                        }
+                                        val page = state.currentPage
+                                        if (!state.hudVisible && page != null) {
+                                            when (
+                                                val hit = PageHitTester.hitTest(
+                                                    page = page,
+                                                    xPx = offset.x,
+                                                    yPx = offset.y,
+                                                    horizontalMarginPx = hMarginPx,
+                                                    verticalMarginPx = vMarginPx,
+                                                )
+                                            ) {
+                                                is PageHitTester.HitResult.FootnoteHit -> {
+                                                    controller.openFootnote(hit.href, hit.fragmentId)
+                                                    return@detectTapGestures
+                                                }
+                                                is PageHitTester.HitResult.InternalLinkHit -> {
+                                                    controller.openInternalLink(hit.href, hit.fragmentId)
+                                                    return@detectTapGestures
+                                                }
+                                                is PageHitTester.HitResult.ImageHit -> {
+                                                    controller.openImageViewer(hit.href, hit.alt)
+                                                    return@detectTapGestures
+                                                }
+                                                else -> Unit
+                                            }
+                                        }
 
-                                    val xFrac = if (size.width > 0) offset.x / size.width else 0.5f
-                                    val yFrac = if (size.height > 0) offset.y / size.height else 0.5f
-                                    when (TapZoneMapper.resolveTap(xFrac, yFrac, appPrefs.tapZonePreset)) {
-                                        TapAction.NEXT_PAGE -> if (state.hudVisible) controller.toggleHud() else controller.nextPage()
-                                        TapAction.PREV_PAGE -> if (state.hudVisible) controller.toggleHud() else controller.prevPage()
-                                        TapAction.TOGGLE_HUD -> controller.toggleHud()
-                                    }
-                                }
+                                        val xFrac = if (size.width > 0) offset.x / size.width else 0.5f
+                                        val yFrac = if (size.height > 0) offset.y / size.height else 0.5f
+                                        when (TapZoneMapper.resolveTap(xFrac, yFrac, appPrefs.tapZonePreset)) {
+                                            TapAction.NEXT_PAGE -> if (state.hudVisible) controller.toggleHud() else controller.nextPage()
+                                            TapAction.PREV_PAGE -> if (state.hudVisible) controller.toggleHud() else controller.prevPage()
+                                            TapAction.TOGGLE_HUD -> controller.toggleHud()
+                                        }
+                                    },
+                                )
                             }
                             .pointerInput(state.activeSheet, state.hudVisible) {
                                 detectDragGestures(
@@ -338,24 +385,36 @@ fun ReaderScreen(
                                         dragAccumX = 0f
                                         leftEdgeDragging = startOffset.x < (48f * density.density) &&
                                             state.activeSheet == ActiveReaderSheet.NONE
+                                        if (leftEdgeDragging) {
+                                            isDraggingBrightness = true
+                                            brightnessDragPreview = appPrefs.brightnessOverride ?: 0.55f
+                                        }
                                     },
                                     onDrag = { change, dragAmount ->
                                         change.consume()
                                         if (leftEdgeDragging) {
                                             val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.7f)
-                                            val current = brightnessOverride ?: 0.55f
-                                            brightnessOverride = (current + delta).coerceIn(0.01f, 1f)
+                                            val current = brightnessDragPreview ?: appPrefs.brightnessOverride ?: 0.55f
+                                            brightnessDragPreview = (current + delta).coerceIn(0.01f, 1f)
                                             brightnessHudVisible = true
                                         } else {
                                             dragAccumX += dragAmount.x
                                         }
                                     },
                                     onDragEnd = {
-                                        if (!leftEdgeDragging && state.activeSheet == ActiveReaderSheet.NONE && !state.hudVisible) {
+                                        if (leftEdgeDragging) {
+                                            val finalLevel = brightnessDragPreview
+                                            isDraggingBrightness = false
+                                            if (finalLevel != null) persistBrightness(finalLevel)
+                                        } else if (state.activeSheet == ActiveReaderSheet.NONE && !state.hudVisible) {
                                             val threshold = 48f * density.density
                                             if (dragAccumX < -threshold) controller.nextPage()
                                             else if (dragAccumX > threshold) controller.prevPage()
                                         }
+                                        leftEdgeDragging = false
+                                    },
+                                    onDragCancel = {
+                                        isDraggingBrightness = false
                                         leftEdgeDragging = false
                                     },
                                 )
@@ -389,7 +448,8 @@ fun ReaderScreen(
                                     horizontalMarginPx = hMarginPx,
                                     verticalMarginPx = vMarginPx,
                                     imageBitmaps = state.imageBitmaps,
-                                    dimImages = appPrefs.dimImagesInDarkThemes && layoutPrefs.theme.isDark,
+                                    dimImages = appPrefs.dimImagesInDarkThemes && resolvedTheme.isDark,
+                                    highlightedWordBounds = state.wordLookup?.boundsPx,
                                 )
                             }
                         }
@@ -397,11 +457,12 @@ fun ReaderScreen(
                 }
 
                 if (appPrefs.statusLineVisible) {
-                    val leftText = if (appPrefs.statusShowChapterLeft) {
-                        "${state.pagesLeftInChapter} left in ch."
-                    } else {
-                        ""
-                    }
+                    val leftText = buildList {
+                        if (appPrefs.statusShowChapterLeft) add("${state.pagesLeftInChapter} left in ch.")
+                        if (appPrefs.statusShowTimeLeft) {
+                            state.estimatedMinutesLeftInChapter?.let { add("~${it}m") }
+                        }
+                    }.joinToString(" · ")
                     val pctInt = (state.progressPercent * 100f).roundToInt()
                     val centerText = if (appPrefs.statusShowBookProgress) {
                         "${state.estimatedBookPage} / ${state.estimatedTotalPages}   $pctInt%"
@@ -461,6 +522,46 @@ fun ReaderScreen(
                     onJumpToEndnotes = { controller.jumpToFootnoteSource(fn.targetHref, fn.fragmentId) },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .padding(bottom = 66.dp),
+                )
+            }
+
+            state.wordLookup?.let { lookup ->
+                WordLookupCard(
+                    word = lookup.word,
+                    onLookup = {
+                        val processIntent = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_PROCESS_TEXT, lookup.word)
+                            putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+                        }
+                        try {
+                            context.startActivity(Intent.createChooser(processIntent, "Look up \"${lookup.word}\""))
+                        } catch (_: ActivityNotFoundException) {
+                            val webIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                                putExtra(SearchManager.QUERY, "define ${lookup.word}")
+                            }
+                            runCatching { context.startActivity(webIntent) }.onFailure {
+                                controller.showSyncNotice("No dictionary or search app available", isError = true)
+                            }
+                        }
+                        controller.dismissWordLookup()
+                    },
+                    onCopy = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Noctu word", lookup.word))
+                        controller.dismissWordLookup()
+                    },
+                    onSearchInBook = {
+                        controller.dismissWordLookup()
+                        navInitialTab = NavSheetTab.SEARCH
+                        controller.updateSearchQuery(lookup.word)
+                        controller.openSheet(ActiveReaderSheet.NAVIGATION)
+                    },
+                    onDismiss = { controller.dismissWordLookup() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
                         .padding(bottom = 66.dp),
                 )
             }
@@ -569,9 +670,9 @@ fun ReaderScreen(
                     container = container,
                     brightnessLevel = brightnessOverride ?: 0.55f,
                     matchSystemBrightness = brightnessOverride == null,
-                    onBrightnessChange = { brightnessOverride = it },
+                    onBrightnessChange = { persistBrightness(it) },
                     onMatchSystemChange = { match ->
-                        brightnessOverride = if (match) null else 0.55f
+                        persistBrightness(if (match) null else 0.55f)
                     },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )

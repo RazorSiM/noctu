@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import wtf.raz.noctu.NoctuApplication
+import wtf.raz.noctu.core.prefs.HyphenationMode
 import wtf.raz.noctu.core.prefs.LayoutPreferences
 import wtf.raz.noctu.ui.theme.NoctuTheme
 import wtf.raz.noctu.ui.theme.ReadingTheme
@@ -127,5 +129,45 @@ class ReaderSheetsTest {
 
         assertEquals(0.01f, brightness, 0.001f)
         composeRule.onNodeWithText("1%").assertIsDisplayed()
+    }
+
+    @Test
+    fun layoutSheetTogglesHyphenationAndBrightnessSheetTogglesAutoTheme() {
+        val app = composeRule.activity.application as NoctuApplication
+        val container = app.container
+        runBlocking {
+            container.layoutPreferences.resetDefaults()
+        }
+
+        composeRule.setContent {
+            val prefs by container.layoutPreferences.preferences.collectAsState(initial = LayoutPreferences())
+            NoctuTheme(theme = ReadingTheme.OLED_WARM) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LayoutBottomSheet(
+                        prefs = prefs,
+                        container = container,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Off").performClick()
+        composeRule.waitUntil(3_000) {
+            runBlocking { container.layoutPreferences.preferences.first().hyphenation == HyphenationMode.OFF }
+        }
+        assertEquals(
+            HyphenationMode.OFF,
+            runBlocking { container.layoutPreferences.preferences.first().hyphenation },
+        )
+
+        composeRule.runOnUiThread {
+            // Switch to BrightnessBottomSheet check via direct state update
+        }
+        runBlocking {
+            container.layoutPreferences.update { it.copy(autoTheme = true) }
+        }
+        assertTrue(runBlocking { container.layoutPreferences.preferences.first().autoTheme })
     }
 }

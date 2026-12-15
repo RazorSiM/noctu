@@ -17,6 +17,7 @@ import wtf.raz.noctu.core.db.BookEntity
 import wtf.raz.noctu.core.db.BookSourceType
 import wtf.raz.noctu.core.db.BookStatus
 import wtf.raz.noctu.core.db.NoctuDatabase
+import wtf.raz.noctu.opds.OpdsBookEntry
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
@@ -32,6 +33,7 @@ enum class LibrarySort(val label: String) {
     RECENTLY_READ("Recently read"),
     TITLE("Title"),
     AUTHOR("Author"),
+    SERIES("Series"),
     PROGRESS("Progress"),
 }
 
@@ -74,6 +76,14 @@ class LibraryRepository(
                 LibrarySort.RECENTLY_READ -> filtered
                 LibrarySort.TITLE -> filtered.sortedBy { it.title.lowercase() }
                 LibrarySort.AUTHOR -> filtered.sortedWith(compareBy({ it.author.lowercase() }, { it.title.lowercase() }))
+                LibrarySort.SERIES -> filtered.sortedWith(
+                    compareBy<BookEntity>(
+                        { it.series.isNullOrBlank() },
+                        { it.series?.lowercase().orEmpty() },
+                        { it.seriesIndex ?: Float.MAX_VALUE },
+                        { it.title.lowercase() },
+                    ),
+                )
                 LibrarySort.PROGRESS -> filtered.sortedWith(
                     compareByDescending<BookEntity> { it.progressPercent }.thenBy { it.title.lowercase() },
                 )
@@ -117,11 +127,83 @@ class LibraryRepository(
         registerManagedBook(bookStorage.importManagedEpub(uri))
     }
 
-    suspend fun registerDownloadedFile(stagedFile: File, fileName: String): BookEntity = withContext(Dispatchers.IO) {
-        registerManagedBook(bookStorage.finalizeManagedFile(stagedFile = stagedFile, originalFileName = fileName))
+    suspend fun registerDownloadedFile(
+        stagedFile: File,
+        fileName: String,
+        catalogId: String? = null,
+        catalogEntryId: String? = null,
+        catalogDownloadUrl: String? = null,
+        fallbackSeries: String? = null,
+        fallbackSeriesIndex: Float? = null,
+    ): BookEntity = withContext(Dispatchers.IO) {
+        registerManagedBook(
+            imported = bookStorage.finalizeManagedFile(stagedFile = stagedFile, originalFileName = fileName),
+            catalogId = catalogId,
+            catalogEntryId = catalogEntryId,
+            catalogDownloadUrl = catalogDownloadUrl,
+            fallbackSeries = fallbackSeries,
+            fallbackSeriesIndex = fallbackSeriesIndex,
+        )
     }
 
-    private suspend fun registerManagedBook(imported: ImportedEpubMetadata): BookEntity {
+    suspend fun refreshManagedBook(
+        existingBook: BookEntity,
+        stagedFile: File,
+        fileName: String,
+        catalogEntry: OpdsBookEntry? = null,
+        catalogId: String? = null,
+    ): BookEntity = withContext(Dispatchers.IO) {
+        val imported = bookStorage.finalizeManagedFile(stagedFile = stagedFile, originalFileName = fileName)
+        val series = imported.series ?: catalogEntry?.series ?: existingBook.series
+        val seriesIndex = imported.seriesIndex ?: catalogEntry?.seriesIndex ?: existingBook.seriesIndex
+        val resolvedCatalogId = catalogId ?: existingBook.catalogId
+        val resolvedEntryId = catalogEntry?.id ?: existingBook.catalogEntryId
+        val resolvedDownloadUrl = catalogEntry?.epubDownloadUrl ?: existingBook.catalogDownloadUrl
+        database.withTransaction {
+            bookDao.updateRefreshedBook(
+                bookId = existingBook.id,
+                fileUri = imported.fileUri,
+                title = imported.title,
+                author = imported.author,
+                coverPath = imported.coverPath,
+                partialMd5 = imported.partialMd5,
+                filenameHash = imported.filenameHash,
+                totalCharLength = imported.totalCharLength,
+                series = series,
+                seriesIndex = seriesIndex,
+                catalogId = resolvedCatalogId,
+                catalogEntryId = resolvedEntryId,
+                catalogDownloadUrl = resolvedDownloadUrl,
+            )
+        }
+        bookStorage.deleteManagedFiles(
+            existingBook.fileUri,
+            existingBook.coverPath.takeIf { imported.coverPath != null && it != imported.coverPath },
+        )
+        bookDao.getById(existingBook.id) ?: existingBook.copy(
+            fileUri = imported.fileUri,
+            title = imported.title,
+            author = imported.author,
+            coverPath = imported.coverPath ?: existingBook.coverPath,
+            partialMd5 = imported.partialMd5,
+            filenameHash = imported.filenameHash,
+            totalCharLength = imported.totalCharLength,
+            series = series,
+            seriesIndex = seriesIndex,
+            catalogId = resolvedCatalogId,
+            catalogEntryId = resolvedEntryId,
+            catalogDownloadUrl = resolvedDownloadUrl,
+        )
+    }
+
+    private suspend fun registerManagedBook(
+        imported: ImportedEpubMetadata,
+        catalogId: String? = null,
+        catalogEntryId: String? = null,
+        catalogDownloadUrl: String? = null,
+        fallbackSeries: String? = null,
+        fallbackSeriesIndex: Float? = null,
+    ): BookEntity {
         val existing = bookDao.findImportDuplicate(imported.partialMd5)
         if (existing != null) {
             bookStorage.deleteManagedFiles(imported.fileUri, imported.coverPath)
@@ -143,6 +225,11 @@ class LibraryRepository(
             filenameHash = imported.filenameHash,
             totalCharLength = imported.totalCharLength,
             lastReadAt = System.currentTimeMillis(),
+            series = imported.series ?: fallbackSeries,
+            seriesIndex = imported.seriesIndex ?: fallbackSeriesIndex,
+            catalogId = catalogId,
+            catalogEntryId = catalogEntryId,
+            catalogDownloadUrl = catalogDownloadUrl,
         )
         database.withTransaction {
             bookDao.upsert(entity)
@@ -237,6 +324,8 @@ class LibraryRepository(
                                     filenameHash = meta.filenameHash,
                                     totalCharLength = meta.totalCharLength,
                                     contentSha256 = meta.contentSha256,
+                                    series = meta.series,
+                                    seriesIndex = meta.seriesIndex,
                                 ),
                             )
                             meta.coverPath?.let(retainedCovers::add)
@@ -388,4 +477,14 @@ internal fun BookEntity.matchesCatalogBook(title: String, author: String): Boole
     return available &&
         this.title.equals(title.trim(), ignoreCase = true) &&
         (trimmedAuthor.isBlank() || trimmedAuthor == "Unknown author" || this.author.contains(trimmedAuthor, ignoreCase = true))
+}
+
+internal fun BookEntity.matchesCatalogEntry(entry: OpdsBookEntry, catalogId: String? = null): Boolean {
+    if (!available) return false
+    if (!catalogEntryId.isNullOrBlank() && catalogEntryId == entry.id &&
+        (this.catalogId == null || catalogId == null || this.catalogId == catalogId)
+    ) {
+        return true
+    }
+    return matchesCatalogBook(entry.title, entry.author)
 }

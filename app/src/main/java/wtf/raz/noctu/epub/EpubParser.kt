@@ -67,6 +67,8 @@ object EpubParser {
             ?: opfDoc.selectFirst("metadata > meta[name=cover]")?.attr("content")?.trim()
                 ?.let { manifestById[it] }
 
+        val (series, seriesIndex) = parseSeriesMetadata(opfDoc)
+
         val spine = opfDoc.select("spine > itemref").mapNotNull { ref ->
             val idref = ref.attr("idref").trim()
             val item = manifestById[idref] ?: return@mapNotNull null
@@ -92,11 +94,36 @@ object EpubParser {
                 language = language,
                 description = description,
                 coverHref = coverItem?.resolvedHref,
+                series = series,
+                seriesIndex = seriesIndex,
             ),
             spine = spine,
             toc = toc,
             opfPath = opfPath,
         )
+    }
+
+    private fun parseSeriesMetadata(opfDoc: Document): Pair<String?, Float?> {
+        val calibreSeries = opfDoc.selectFirst("metadata > meta[name=calibre:series]")
+            ?.attr("content")?.trim()?.takeIf { it.isNotEmpty() }
+        val calibreIndex = opfDoc.selectFirst("metadata > meta[name=calibre:series_index]")
+            ?.attr("content")?.trim()?.toFloatOrNull()
+        if (calibreSeries != null) {
+            return calibreSeries to calibreIndex
+        }
+
+        val collectionEl = opfDoc.selectFirst("metadata > meta[property=belongs-to-collection]")
+        val epub3Series = collectionEl?.text()?.trim()?.takeIf { it.isNotEmpty() } ?: return null to null
+        val collectionId = collectionEl.id().trim().takeIf { it.isNotEmpty() }
+        val posEls = opfDoc.select("metadata > meta[property=group-position]")
+        val matchingPos = if (collectionId != null) {
+            posEls.firstOrNull { it.attr("refines").trim().removePrefix("#") == collectionId }
+                ?: posEls.firstOrNull()
+        } else {
+            posEls.firstOrNull()
+        }
+        val epub3Index = matchingPos?.text()?.trim()?.toFloatOrNull()
+        return epub3Series to epub3Index
     }
 
     fun parseChapter(

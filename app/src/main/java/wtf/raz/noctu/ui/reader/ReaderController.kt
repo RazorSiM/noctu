@@ -1,6 +1,8 @@
 package wtf.raz.noctu.ui.reader
 
 import android.graphics.BitmapFactory
+import android.graphics.RectF
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -33,6 +35,7 @@ import wtf.raz.noctu.core.db.BookEntity
 import wtf.raz.noctu.core.db.BookStatus
 import wtf.raz.noctu.core.db.BookmarkEntity
 import wtf.raz.noctu.core.prefs.LayoutPreferences
+import wtf.raz.noctu.core.prefs.resolvedTheme
 import wtf.raz.noctu.epub.BookBlock
 import wtf.raz.noctu.epub.EpubArchive
 import wtf.raz.noctu.epub.EpubBook
@@ -79,6 +82,12 @@ data class SyncNoticeState(
 )
 
 @Immutable
+data class WordLookupState(
+    val word: String,
+    val boundsPx: RectF,
+)
+
+@Immutable
 data class ReaderUiState(
     val isLoading: Boolean = true,
     val error: String? = null,
@@ -106,6 +115,8 @@ data class ReaderUiState(
     val isSearching: Boolean = false,
     val syncConflict: SyncConflictPrompt? = null,
     val syncNotice: SyncNoticeState? = null,
+    val wordLookup: WordLookupState? = null,
+    val estimatedMinutesLeftInChapter: Int? = null,
 )
 
 /**
@@ -122,6 +133,7 @@ class ReaderController(
     val state: StateFlow<ReaderUiState> = _state.asStateFlow()
 
     private val viewportFlow = MutableStateFlow<ViewportSpec?>(null)
+    private val systemDarkFlow = MutableStateFlow(true)
     private val searchQueryFlow = MutableStateFlow("")
 
     private var archive: EpubArchive? = null
@@ -140,6 +152,8 @@ class ReaderController(
             (value.width * value.height * 4).coerceAtLeast(1)
     }
     private var persistJob: Job? = null
+    private val pageTurnIntervalsMs = ArrayDeque<Long>()
+    private var lastPageTurnElapsedMs: Long? = null
 
     init {
         loadBook()
@@ -159,18 +173,24 @@ class ReaderController(
         }
     }
 
+    fun updateSystemDark(isDark: Boolean) {
+        if (systemDarkFlow.value != isDark) {
+            systemDarkFlow.value = isDark
+        }
+    }
+
     fun toggleHud() {
         _state.update {
             if (it.activeSheet != ActiveReaderSheet.NONE) {
-                it.copy(activeSheet = ActiveReaderSheet.NONE)
+                it.copy(activeSheet = ActiveReaderSheet.NONE, wordLookup = null)
             } else {
-                it.copy(hudVisible = !it.hudVisible, footnotePopup = null)
+                it.copy(hudVisible = !it.hudVisible, footnotePopup = null, wordLookup = null)
             }
         }
     }
 
     fun openSheet(sheet: ActiveReaderSheet) {
-        _state.update { it.copy(activeSheet = sheet, hudVisible = false, footnotePopup = null) }
+        _state.update { it.copy(activeSheet = sheet, hudVisible = false, footnotePopup = null, wordLookup = null) }
     }
 
     fun dismissSheet() {
@@ -181,6 +201,7 @@ class ReaderController(
         val pages = currentPages
         val epub = _state.value.epubBook ?: return
         val pageIdx = _state.value.currentPageInChapter
+        recordForwardPageTurn()
         if (pageIdx + 1 < pages.size) {
             hasUserNavigated = true
             applyPage(pageIdx + 1)
@@ -330,6 +351,7 @@ class ReaderController(
             }
             _state.update {
                 it.copy(
+                    wordLookup = null,
                     footnotePopup = FootnotePopupState(
                         label = "Note",
                         body = text ?: "Footnote text unavailable in EPUB.",
@@ -418,6 +440,14 @@ class ReaderController(
 
     fun dismissSyncNotice() {
         _state.update { it.copy(syncNotice = null) }
+    }
+
+    fun openWordLookup(word: String, boundsPx: RectF) {
+        _state.update { it.copy(wordLookup = WordLookupState(word = word, boundsPx = boundsPx), footnotePopup = null) }
+    }
+
+    fun dismissWordLookup() {
+        _state.update { it.copy(wordLookup = null) }
     }
 
     data class ReadingProgressUpload(
@@ -530,16 +560,20 @@ class ReaderController(
             combine(
                 container.layoutPreferences.preferences,
                 viewportFlow,
-            ) { prefs, viewport -> prefs to viewport }
+                systemDarkFlow,
+            ) { prefs, viewport, isSystemDark ->
+                Triple(prefs, viewport, isSystemDark)
+            }
                 .distinctUntilChanged()
-                .collectLatest { (prefs, viewport) ->
+                .collectLatest { (prefs, viewport, isSystemDark) ->
                     if (viewport == null || _state.value.epubBook == null) return@collectLatest
                     navigationJob?.cancel()
+                    val effectivePrefs = prefs.copy(theme = prefs.resolvedTheme(isSystemDark))
                     loadAndPaginateChapter(
                         chapterIndex = readingAnchor.chapterIndex,
                         targetCharOffset = readingAnchor.charOffset,
                         goToLastPage = false,
-                        layoutPrefsOverride = prefs,
+                        layoutPrefsOverride = effectivePrefs,
                         viewportOverride = viewport,
                         updateAnchor = false,
                     )
@@ -586,7 +620,12 @@ class ReaderController(
         val epub = _state.value.epubBook ?: return@withLock
         val openArchive = archive ?: return@withLock
         val viewport = viewportOverride ?: viewportFlow.value ?: return@withLock
-        val prefs = layoutPrefsOverride ?: container.layoutPreferences.preferences.first()
+        val rawPrefs = layoutPrefsOverride ?: container.layoutPreferences.preferences.first()
+        val prefs = if (layoutPrefsOverride != null) {
+            rawPrefs
+        } else {
+            rawPrefs.copy(theme = rawPrefs.resolvedTheme(systemDarkFlow.value))
+        }
         val safeIdx = chapterIndex.coerceIn(0, epub.spine.lastIndex)
         val spineItem = epub.spine[safeIdx]
 
@@ -630,6 +669,7 @@ class ReaderController(
                     viewport = viewport,
                     typeface = typeface,
                     imageAspectRatio = { href -> aspectMap[href] },
+                    languageTag = epub.metadata.language,
                 ).also { container.chapterPageCache.put(cacheKey, it) }
             }
         }
@@ -688,6 +728,14 @@ class ReaderController(
             .mapNotNull { slice -> decodedImageCache.get(slice.href)?.let { slice.href to it } }
             .toMap()
 
+        val pagesLeft = (page.totalPagesInChapter - 1 - safePageIdx).coerceAtLeast(0)
+        val estMinutesLeft = if (pagesLeft > 0 && pageTurnIntervalsMs.size >= 2) {
+            val avgMs = pageTurnIntervalsMs.average()
+            ((pagesLeft * avgMs) / 60_000.0).roundToInt().coerceAtLeast(1)
+        } else {
+            null
+        }
+
         _state.update { state ->
             state.copy(
                 isLoading = false,
@@ -695,16 +743,31 @@ class ReaderController(
                 currentChapterIndex = page.chapterIndex,
                 currentPageInChapter = safePageIdx,
                 totalPagesInChapter = page.totalPagesInChapter,
-                pagesLeftInChapter = (page.totalPagesInChapter - 1 - safePageIdx).coerceAtLeast(0),
+                pagesLeftInChapter = pagesLeft,
                 estimatedBookPage = estPage,
                 progressPercent = pct,
                 chapterTitle = tocTitle,
                 imageBitmaps = pageImages,
                 isCurrentPageBookmarked = isPageBookmarked(page, page.chapterIndex, state.bookmarks),
+                wordLookup = null,
+                estimatedMinutesLeftInChapter = estMinutesLeft,
             )
         }
 
         schedulePersistProgress(readingAnchor, pct)
+    }
+
+    private fun recordForwardPageTurn() {
+        val now = SystemClock.elapsedRealtime()
+        val prev = lastPageTurnElapsedMs
+        lastPageTurnElapsedMs = now
+        if (prev != null) {
+            val delta = now - prev
+            if (delta in 2_000L..180_000L) {
+                if (pageTurnIntervalsMs.size >= 10) pageTurnIntervalsMs.removeFirst()
+                pageTurnIntervalsMs.addLast(delta)
+            }
+        }
     }
 
     private fun resolveTocTitle(

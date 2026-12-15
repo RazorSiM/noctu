@@ -35,3 +35,10 @@ internal fun formatRemoteTimestamp(tsSeconds: Long?): String {
     val tsMs = if (tsSeconds < 10_000_000_000L) tsSeconds * 1000L else tsSeconds
     return formatRelativeAge(tsMs)
 }
+
+internal fun formatSeriesBadge(series: String?, index: Float?): String? {
+    val cleanSeries = series?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (index == null || !index.isFinite() || index <= 0f) return cleanSeries
+    val indexStr = if (index % 1f == 0f) index.toInt().toString() else index.toString().trimEnd('0').trimEnd('.')
+    return "$cleanSeries · #$indexStr"
+}

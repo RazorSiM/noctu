@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -31,9 +32,11 @@ data class AppPreferences(
     val statusShowBattery: Boolean = true,
     val statusShowClock: Boolean = true,
     val statusShowProgressBar: Boolean = true,
+    val statusShowTimeLeft: Boolean = false,
     val tapZonePreset: TapZonePreset = TapZonePreset.RIGHT_HANDED,
     val volumeKeysTurnPages: Boolean = true,
     val dimImagesInDarkThemes: Boolean = true,
+    val brightnessOverride: Float? = null,
     val linkedFolderUri: String? = null,
     val koSyncServerUrl: String = "",
     val koSyncUsername: String = "",
@@ -59,9 +62,15 @@ class AppPreferencesRepository(
             prefs[KEY_STATUS_BATTERY] = next.statusShowBattery
             prefs[KEY_STATUS_CLOCK] = next.statusShowClock
             prefs[KEY_STATUS_BAR] = next.statusShowProgressBar
+            prefs[KEY_STATUS_TIME_LEFT] = next.statusShowTimeLeft
             prefs[KEY_TAP_PRESET] = next.tapZonePreset.name
             prefs[KEY_VOLUME_KEYS] = next.volumeKeysTurnPages
             prefs[KEY_DIM_IMAGES] = next.dimImagesInDarkThemes
+            if (next.brightnessOverride != null) {
+                prefs[KEY_BRIGHTNESS_OVERRIDE] = next.brightnessOverride.coerceIn(0.01f, 1f)
+            } else {
+                prefs.remove(KEY_BRIGHTNESS_OVERRIDE)
+            }
             if (next.linkedFolderUri != null) {
                 prefs[KEY_LINKED_FOLDER] = next.linkedFolderUri
             } else {
@@ -83,10 +92,12 @@ class AppPreferencesRepository(
         statusShowBattery = prefs[KEY_STATUS_BATTERY] ?: DEFAULT.statusShowBattery,
         statusShowClock = prefs[KEY_STATUS_CLOCK] ?: DEFAULT.statusShowClock,
         statusShowProgressBar = prefs[KEY_STATUS_BAR] ?: DEFAULT.statusShowProgressBar,
+        statusShowTimeLeft = prefs[KEY_STATUS_TIME_LEFT] ?: DEFAULT.statusShowTimeLeft,
         tapZonePreset = prefs[KEY_TAP_PRESET]?.let { runCatching { TapZonePreset.valueOf(it) }.getOrNull() }
             ?: DEFAULT.tapZonePreset,
         volumeKeysTurnPages = prefs[KEY_VOLUME_KEYS] ?: DEFAULT.volumeKeysTurnPages,
         dimImagesInDarkThemes = prefs[KEY_DIM_IMAGES] ?: DEFAULT.dimImagesInDarkThemes,
+        brightnessOverride = prefs[KEY_BRIGHTNESS_OVERRIDE]?.coerceIn(0.01f, 1f),
         linkedFolderUri = prefs[KEY_LINKED_FOLDER],
         koSyncServerUrl = prefs[KEY_KOSYNC_URL].orEmpty(),
         koSyncUsername = prefs[KEY_KOSYNC_USER].orEmpty(),
@@ -105,9 +116,11 @@ class AppPreferencesRepository(
         val KEY_STATUS_BATTERY = booleanPreferencesKey("status_show_battery")
         val KEY_STATUS_CLOCK = booleanPreferencesKey("status_show_clock")
         val KEY_STATUS_BAR = booleanPreferencesKey("status_show_progress_bar")
+        val KEY_STATUS_TIME_LEFT = booleanPreferencesKey("status_show_time_left")
         val KEY_TAP_PRESET = stringPreferencesKey("tap_zone_preset")
         val KEY_VOLUME_KEYS = booleanPreferencesKey("volume_keys_turn_pages")
         val KEY_DIM_IMAGES = booleanPreferencesKey("dim_images_dark_themes")
+        val KEY_BRIGHTNESS_OVERRIDE = floatPreferencesKey("reader_brightness_override")
         val KEY_LINKED_FOLDER = stringPreferencesKey("linked_folder_uri")
         val KEY_KOSYNC_URL = stringPreferencesKey("kosync_server_url")
         val KEY_KOSYNC_USER = stringPreferencesKey("kosync_username")

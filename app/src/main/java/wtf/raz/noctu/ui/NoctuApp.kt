@@ -1,12 +1,20 @@
 package wtf.raz.noctu.ui
 
+import android.net.Uri
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import wtf.raz.noctu.AppContainer
+import wtf.raz.noctu.core.prefs.LayoutPreferences
+import wtf.raz.noctu.core.prefs.resolvedTheme
 import wtf.raz.noctu.ui.catalogs.CatalogsScreen
 import wtf.raz.noctu.ui.library.LibraryScreen
 import wtf.raz.noctu.ui.reader.ReaderScreen
@@ -27,10 +35,34 @@ private object NoctuRoutes {
 @Composable
 fun NoctuApp(
     container: AppContainer,
+    incomingEpubUri: Uri? = null,
+    onConsumeIncomingUri: () -> Unit = {},
 ) {
     val navController = rememberNavController()
+    val layoutPrefs by container.layoutPreferences.preferences
+        .collectAsStateWithLifecycle(initialValue = LayoutPreferences())
+    val appTheme = if (layoutPrefs.autoTheme) {
+        layoutPrefs.resolvedTheme(isSystemInDarkTheme())
+    } else {
+        ReadingTheme.OLED_WARM
+    }
 
-    NoctuTheme(theme = ReadingTheme.OLED_WARM) {
+    LaunchedEffect(incomingEpubUri) {
+        val uri = incomingEpubUri ?: return@LaunchedEffect
+        onConsumeIncomingUri()
+        try {
+            val book = container.libraryRepository.importFromUri(uri)
+            navController.navigate(NoctuRoutes.reader(book.id)) {
+                launchSingleTop = true
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            // Invalid or DRM-protected EPUBs fail safely without crashing the app.
+        }
+    }
+
+    NoctuTheme(theme = appTheme) {
         NavHost(
             navController = navController,
             startDestination = NoctuRoutes.LIBRARY,
@@ -50,7 +82,7 @@ fun NoctuApp(
                         }
                     },
                     onManualSync = {
-                        container.koSyncCoordinator.flushOfflineQueue()
+                        container.koSyncCoordinator.syncLibrary()
                     },
                 )
             }
