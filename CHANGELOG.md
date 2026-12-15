@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/RazorSiM/noctu/compare/v0.3.2...v0.4.0) (2026-12-15)
+
+
+### Features
+
+* add reader ergonomics, two-way kosync, series, and OPDS refresh ([#9](https://github.com/RazorSiM/noctu/issues/9)) ([318a222](https://github.com/RazorSiM/noctu/commit/318a22298955720d2ae14017282c68622f314b4d))
+
 ## [0.3.2](https://github.com/RazorSiM/noctu/compare/v0.3.1...v0.3.2) (2026-12-14)
 
 
