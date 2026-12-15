@@ -30,6 +30,11 @@ class ChapterPageCache(
     fun size(): Int = map.size
 
     @Synchronized
+    fun clearForBook(bookId: String) {
+        map.keys.removeAll { it.bookId == bookId }
+    }
+
+    @Synchronized
     fun clear() {
         map.clear()
     }

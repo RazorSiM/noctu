@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config
 import wtf.raz.noctu.core.async.KeyedMutex
 import wtf.raz.noctu.core.db.BookEntity
 import wtf.raz.noctu.core.db.BookSourceType
+import wtf.raz.noctu.core.db.BookStatus
 import wtf.raz.noctu.core.db.NoctuDatabase
 import wtf.raz.noctu.core.db.SyncQueueEntity
 import java.util.concurrent.TimeUnit
@@ -395,5 +396,42 @@ class KoSyncClientAndCoordinatorTest {
         assertTrue(outcome is KoSyncCoordinator.PullOutcome.Conflict)
         val prompt = (outcome as KoSyncCoordinator.PullOutcome.Conflict).prompt
         assertEquals(0.20f, prompt.remotePercent, 0.001f)
+    }
+
+    @Test
+    fun syncLibraryPullsAheadProgressSkipsPendingAndPushBookStatusPushesFinished() = runBlocking {
+        val aheadBook = createBook("ahead").copy(progressPercent = 0.10f, status = BookStatus.READING)
+        val pendingBook = createBook("pending").copy(progressPercent = 0.20f, status = BookStatus.READING)
+        db.bookDao().upsert(aheadBook)
+        db.bookDao().upsert(pendingBook)
+        db.syncQueueDao().upsert(
+            SyncQueueEntity(
+                bookId = pendingBook.id,
+                docHash = pendingBook.partialMd5,
+                progressXPointer = "/body/DocFragment[1]/body/p[1]/text().0",
+                percentage = 0.30f,
+                updatedAt = 1000L,
+                held = true,
+            ),
+        )
+
+        // syncLibrary flushes offline queue (pendingBook is held -> skipped), then pulls aheadBook.
+        server.enqueue(remote("/body/DocFragment[5]/body/p[1]/text().0", 0.65f, 1795000000L))
+        val summary = coordinator.syncLibrary()
+        assertEquals(1, summary.pulled)
+        assertEquals(0, summary.errors)
+
+        val updatedAhead = db.bookDao().getById(aheadBook.id)!!
+        assertEquals(0.65f, updatedAhead.progressPercent, 0.001f)
+        assertEquals(BookStatus.READING, updatedAhead.status)
+        assertEquals("GET", server.takeRequest(2, TimeUnit.SECONDS)!!.method)
+
+        // pushBookStatus(finished = true) pushes percentage = 1.0
+        server.enqueue(MockResponse().setBody("""{"document":"ahead-partial","timestamp":1795000100}"""))
+        val pushRes = coordinator.pushBookStatus(updatedAhead, finished = true)
+        assertTrue(pushRes.isSuccess)
+        val putReq = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertEquals("PUT", putReq.method)
+        assertTrue(putReq.body.readUtf8().contains("1.0"))
     }
 }

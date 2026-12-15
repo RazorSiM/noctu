@@ -26,11 +26,18 @@ enum class BundledFont(
 
 enum class TextAlignment { JUSTIFIED, LEFT }
 
+enum class HyphenationMode(val label: String) {
+    FULL("Full"),
+    NORMAL("Normal"),
+    OFF("Off"),
+}
+
 /** Global typographic and geometric Layout preferences applied across all Books. */
 data class LayoutPreferences(
     val theme: ReadingTheme = ReadingTheme.OLED_WARM,
     val lastDarkTheme: ReadingTheme = ReadingTheme.OLED_WARM,
     val lastLightTheme: ReadingTheme = ReadingTheme.SEPIA,
+    val autoTheme: Boolean = false,
     val font: BundledFont = BundledFont.LITERATA,
     val customFontPath: String? = null,
     val fontSizeSp: Float = 18f,
@@ -39,8 +46,12 @@ data class LayoutPreferences(
     val horizontalMarginDp: Int = 20,
     val verticalMarginDp: Int = 16,
     val alignment: TextAlignment = TextAlignment.JUSTIFIED,
+    val hyphenation: HyphenationMode = HyphenationMode.FULL,
     val publisherIndents: Boolean = true,
 )
+
+fun LayoutPreferences.resolvedTheme(isSystemDark: Boolean): ReadingTheme =
+    if (autoTheme) (if (isSystemDark) lastDarkTheme else lastLightTheme) else theme
 
 class LayoutPreferencesRepository(
     private val dataStore: DataStore<Preferences>,
@@ -59,6 +70,7 @@ class LayoutPreferencesRepository(
             prefs[KEY_THEME] = next.theme.name
             prefs[KEY_LAST_DARK_THEME] = next.lastDarkTheme.name
             prefs[KEY_LAST_LIGHT_THEME] = next.lastLightTheme.name
+            prefs[KEY_AUTO_THEME] = next.autoTheme
             prefs[KEY_FONT] = next.font.name
             if (next.customFontPath != null) {
                 prefs[KEY_CUSTOM_FONT_PATH] = next.customFontPath
@@ -71,6 +83,7 @@ class LayoutPreferencesRepository(
             prefs[KEY_H_MARGIN] = next.horizontalMarginDp
             prefs[KEY_V_MARGIN] = next.verticalMarginDp
             prefs[KEY_ALIGNMENT] = next.alignment.name
+            prefs[KEY_HYPHENATION] = next.hyphenation.name
             prefs[KEY_PUBLISHER_INDENTS] = next.publisherIndents
         }
     }
@@ -92,6 +105,7 @@ class LayoutPreferencesRepository(
             theme = theme,
             lastDarkTheme = lastDark,
             lastLightTheme = lastLight,
+            autoTheme = prefs[KEY_AUTO_THEME] ?: DEFAULT.autoTheme,
             font = prefs[KEY_FONT]?.let { runCatching { BundledFont.valueOf(it) }.getOrNull() }
                 ?: DEFAULT.font,
             customFontPath = prefs[KEY_CUSTOM_FONT_PATH],
@@ -102,6 +116,8 @@ class LayoutPreferencesRepository(
             verticalMarginDp = prefs[KEY_V_MARGIN] ?: DEFAULT.verticalMarginDp,
             alignment = prefs[KEY_ALIGNMENT]?.let { runCatching { TextAlignment.valueOf(it) }.getOrNull() }
                 ?: DEFAULT.alignment,
+            hyphenation = prefs[KEY_HYPHENATION]?.let { runCatching { HyphenationMode.valueOf(it) }.getOrNull() }
+                ?: DEFAULT.hyphenation,
             publisherIndents = prefs[KEY_PUBLISHER_INDENTS] ?: DEFAULT.publisherIndents,
         )
     }
@@ -111,6 +127,7 @@ class LayoutPreferencesRepository(
         val KEY_THEME = stringPreferencesKey("layout_theme")
         val KEY_LAST_DARK_THEME = stringPreferencesKey("layout_last_dark_theme")
         val KEY_LAST_LIGHT_THEME = stringPreferencesKey("layout_last_light_theme")
+        val KEY_AUTO_THEME = booleanPreferencesKey("layout_auto_theme")
         val KEY_FONT = stringPreferencesKey("layout_font")
         val KEY_CUSTOM_FONT_PATH = stringPreferencesKey("layout_custom_font_path")
         val KEY_FONT_SIZE = floatPreferencesKey("layout_font_size_sp")
@@ -119,6 +136,7 @@ class LayoutPreferencesRepository(
         val KEY_H_MARGIN = intPreferencesKey("layout_h_margin_dp")
         val KEY_V_MARGIN = intPreferencesKey("layout_v_margin_dp")
         val KEY_ALIGNMENT = stringPreferencesKey("layout_alignment")
+        val KEY_HYPHENATION = stringPreferencesKey("layout_hyphenation")
         val KEY_PUBLISHER_INDENTS = booleanPreferencesKey("layout_publisher_indents")
     }
 }

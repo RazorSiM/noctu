@@ -110,6 +110,12 @@ object OpdsParser {
                 }?.attr("href")?.trim()?.takeIf { it.isNotEmpty() }?.let { resolveUrl(baseUrl, it) }
                 val lengthBytes = epubLink.attr("length").trim().toLongOrNull()
                 val entryId = entry.selectFirst("id")?.text()?.trim().orEmpty().ifBlank { downloadHref }
+                val seriesName = entry.selectFirst("calibre\\:series, meta[name=calibre:series]")
+                    ?.let { el -> el.attr("content").ifBlank { el.text() }.trim() }
+                    ?.takeIf { it.isNotEmpty() }
+                val seriesIdx = entry.selectFirst("calibre\\:series_index, meta[name=calibre:series_index]")
+                    ?.let { el -> el.attr("content").ifBlank { el.text() }.trim() }
+                    ?.toFloatOrNull()
 
                 entries.add(
                     OpdsBookEntry(
@@ -123,6 +129,8 @@ object OpdsParser {
                         coverUrl = coverHref,
                         epubDownloadUrl = downloadHref,
                         fileSizeLabel = lengthBytes?.let(::formatSize),
+                        series = seriesName,
+                        seriesIndex = seriesIdx,
                     ),
                 )
             } else {
@@ -239,6 +247,15 @@ object OpdsParser {
         val coverHref = images.firstOrNull()?.stringField("href")
             ?.let { resolveUrl(baseUrl, it) }
         val id = pubMeta.stringField("identifier") ?: resolvedHref
+        val seriesObj = (pubMeta["belongsTo"] as? JsonObject)?.let { bt ->
+            when (val s = bt["series"]) {
+                is JsonObject -> s
+                is JsonArray -> s.firstOrNull() as? JsonObject
+                else -> null
+            }
+        }
+        val seriesName = seriesObj?.stringField("name")
+        val seriesIdx = (seriesObj?.get("position") as? JsonPrimitive)?.contentOrNull?.toFloatOrNull()
 
         return OpdsBookEntry(
             id = id,
@@ -252,6 +269,8 @@ object OpdsParser {
             coverUrl = coverHref,
             epubDownloadUrl = resolvedHref,
             fileSizeLabel = null,
+            series = seriesName,
+            seriesIndex = seriesIdx,
         )
     }
 

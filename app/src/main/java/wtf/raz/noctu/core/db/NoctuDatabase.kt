@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SyncQueueEntity::class,
         SyncObservationEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(NoctuTypeConverters::class)
@@ -51,10 +51,20 @@ abstract class NoctuDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN series TEXT")
+                db.execSQL("ALTER TABLE books ADD COLUMN seriesIndex REAL")
+                db.execSQL("ALTER TABLE books ADD COLUMN catalogId TEXT")
+                db.execSQL("ALTER TABLE books ADD COLUMN catalogEntryId TEXT")
+                db.execSQL("ALTER TABLE books ADD COLUMN catalogDownloadUrl TEXT")
+            }
+        }
+
         fun create(context: Context): NoctuDatabase = Room.databaseBuilder(
             context.applicationContext,
             NoctuDatabase::class.java,
             "noctu.db",
-        ).addMigrations(MIGRATION_1_2).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
 }

@@ -154,4 +154,50 @@ class NoctuDatabaseTest {
         assertEquals(1, entries.size)
         assertEquals(0.42f, entries.first().percentage)
     }
+
+    @Test
+    fun migratesVersionTwoSchemaToVersionThreePreservingData() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val path = context.getDatabasePath("noctu.db")
+        path.parentFile!!.mkdirs()
+        if (path.exists()) path.delete()
+        SQLiteDatabase.openOrCreateDatabase(path, null).use { old ->
+            val schemaFile = File("schemas/wtf.raz.noctu.core.db.NoctuDatabase/2.json")
+            val schema = JSONObject(schemaFile.readText()).getJSONObject("database")
+            val entities = schema.getJSONArray("entities")
+            for (index in 0 until entities.length()) {
+                val entity = entities.getJSONObject(index)
+                val table = entity.getString("tableName")
+                old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (entry in 0 until indices.length()) {
+                    old.execSQL(indices.getJSONObject(entry).getString("createSql").replace("\${TABLE_NAME}", table))
+                }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (index in 0 until setup.length()) old.execSQL(setup.getString(index))
+            old.execSQL(
+                """
+                INSERT INTO books VALUES
+                ('v2-book', 'MANAGED', 'file:///v2.epub', 'V2 Book', 'Author', NULL,
+                 'partv2', 'namev2', 4000, 1, 50, 0.25, 'READING', 100, 200, 'Device', 0, 1, 1, NULL)
+                """.trimIndent(),
+            )
+            old.version = 2
+        }
+
+        val upgraded = NoctuDatabase.create(context)
+        try {
+            val book = upgraded.bookDao().getById("v2-book")!!
+            assertEquals("V2 Book", book.title)
+            assertEquals(0.25f, book.progressPercent)
+            assertNull(book.series)
+            assertNull(book.seriesIndex)
+            assertNull(book.catalogId)
+            assertNull(book.catalogEntryId)
+            assertNull(book.catalogDownloadUrl)
+        } finally {
+            upgraded.close()
+        }
+    }
 }

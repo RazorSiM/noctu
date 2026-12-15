@@ -3,6 +3,8 @@ package wtf.raz.noctu.kosync
 import android.content.Context
 import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -14,6 +16,7 @@ import kotlinx.serialization.json.Json
 import wtf.raz.noctu.core.async.HttpFailure
 import wtf.raz.noctu.core.async.KeyedMutex
 import wtf.raz.noctu.core.db.BookEntity
+import wtf.raz.noctu.core.db.BookStatus
 import wtf.raz.noctu.core.db.NoctuDatabase
 import wtf.raz.noctu.core.db.SyncObservationEntity
 import wtf.raz.noctu.core.db.SyncQueueEntity
@@ -23,6 +26,9 @@ import wtf.raz.noctu.core.prefs.KoSyncHashMode
 import wtf.raz.noctu.core.security.SecretStore
 import wtf.raz.noctu.core.util.formatRemoteTimestamp
 import wtf.raz.noctu.core.util.sha256Hex
+import wtf.raz.noctu.epub.EpubParser
+import wtf.raz.noctu.library.BookStorage
+import wtf.raz.noctu.renderer.KoSyncLocationMapper
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -37,6 +43,7 @@ class KoSyncCoordinator(
     private val secretStore: SecretStore,
     private val client: KoSyncClient,
     private val bookMutex: KeyedMutex<String>,
+    private val bookStorage: BookStorage? = null,
     private val scheduleOfflineWork: (bookId: String) -> Unit = { id ->
         enqueueDefaultWork(context, id)
     },
@@ -49,6 +56,8 @@ class KoSyncCoordinator(
         data class Conflict(val prompt: SyncConflictPrompt) : PullOutcome
         data class Error(val message: String) : PullOutcome
     }
+
+    data class LibrarySyncSummary(val pulled: Int, val pushed: Int, val errors: Int)
 
     suspend fun testConnection(): Result<Unit> {
         val prefs = appPreferences.preferences.first()
@@ -224,6 +233,122 @@ class KoSyncCoordinator(
             }
         }
         return retryable
+    }
+
+    /** Two-way library sync: flushes outbound queue, then pulls remote progress for all visible books. */
+    suspend fun syncLibrary(): LibrarySyncSummary {
+        val pendingBefore = queue.getAllOnce().size
+        val remainingRetryable = flushOfflineQueue()
+        val pushed = (pendingBefore - remainingRetryable).coerceAtLeast(0)
+        var pulled = 0
+        var errors = remainingRetryable
+        val books = withContext(Dispatchers.IO) {
+            database.bookDao().getVisibleBooks().filter { it.available }
+        }
+        for (book in books) {
+            val res = syncBookFromLibrary(book.id)
+            if (res.isSuccess) {
+                if (res.getOrDefault(false)) pulled++
+            } else {
+                errors++
+            }
+        }
+        return LibrarySyncSummary(pulled = pulled, pushed = pushed, errors = errors)
+    }
+
+    /** Flushes any pending non-held upload for [bookId], then pulls remote progress if ahead. */
+    suspend fun syncSingleBook(bookId: String): Result<Unit> {
+        bookMutex.withLock(bookId) {
+            val latest = queue.getForBook(bookId)
+            val book = database.bookDao().getById(bookId)
+            if (latest != null && !latest.held && book != null) {
+                val target = destination(book)
+                if (target != null && replay(book, target, latest) is Replay.Retry) {
+                    queue.incrementAttempts(bookId)
+                    scheduleOfflineWork(bookId)
+                }
+            }
+        }
+        return syncBookFromLibrary(bookId).map { Unit }
+    }
+
+    /** Pushes finished (`1.0`) or unread (`0.0`) state to kosync when configured. */
+    suspend fun pushBookStatus(book: BookEntity, finished: Boolean): Result<Unit> {
+        val targetPct = if (finished) 1f else 0f
+        val xpointer = withContext(Dispatchers.IO) {
+            if (finished && bookStorage != null) {
+                runCatching {
+                    bookStorage.openArchive(book.fileUri).use { archive ->
+                        val epub = EpubParser.parseBook(archive)
+                        val lastDoc = epub.spine.size.coerceAtLeast(1)
+                        "/body/DocFragment[$lastDoc]/body/p[1]/text().0"
+                    }
+                }.getOrDefault("/body/DocFragment[1]/body/p[1]/text().0")
+            } else {
+                "/body/DocFragment[1]/body/p[1]/text().0"
+            }
+        }
+        return pushProgress(
+            book = book,
+            xpointer = xpointer,
+            percentage = targetPct,
+            explicitlyAuthorized = true,
+        )
+    }
+
+    private suspend fun syncBookFromLibrary(bookId: String): Result<Boolean> = bookMutex.withLock(bookId) {
+        val book = database.bookDao().getById(bookId) ?: return@withLock Result.success(false)
+        val target = destination(book) ?: return@withLock Result.success(false)
+        if (queue.getForBook(book.id) != null) return@withLock Result.success(false)
+
+        val remote = read(target).getOrElse { return@withLock Result.failure(it) }
+            ?: return@withLock Result.success(false)
+        if (!stillConfigured(book, target)) return@withLock Result.success(false)
+
+        val remoteDevice = remote.device?.takeIf { it.isNotBlank() } ?: "KOReader"
+        val remotePct = remote.percentage?.coerceIn(0f, 1f)
+        val shouldApply = remotePct != null && (
+            remotePct > book.progressPercent + 0.005f ||
+                (remotePct >= 0.995f && book.status != BookStatus.FINISHED)
+            )
+
+        val resolvedLoc = if (shouldApply && bookStorage != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    bookStorage.openArchive(book.fileUri).use { archive ->
+                        val epub = EpubParser.parseBook(archive)
+                        val counts = EpubParser.estimateChapterCharLengths(archive, epub.spine)
+                        KoSyncLocationMapper.fromRemoteProgress(remote.progress, remotePct!!, counts)
+                    }
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
+
+        var updated = false
+        database.withTransaction {
+            observe(book.id, target, snapshot(remote))
+            database.bookDao().updateSyncMeta(book.id, System.currentTimeMillis(), remoteDevice)
+            if (shouldApply) {
+                val pct = remotePct!!
+                val newStatus = when {
+                    pct >= 0.995f -> BookStatus.FINISHED
+                    pct > 0f -> BookStatus.READING
+                    else -> BookStatus.UNREAD
+                }
+                database.bookDao().updateProgress(
+                    bookId = book.id,
+                    chapterIndex = resolvedLoc?.chapterIndex ?: book.currentChapterIndex,
+                    charOffset = resolvedLoc?.charOffset ?: book.currentCharOffset,
+                    progressPercent = pct,
+                    status = newStatus,
+                    lastReadAt = remote.timestamp?.let { it * 1000L } ?: System.currentTimeMillis(),
+                )
+                updated = true
+            }
+        }
+        Result.success(updated)
     }
 
     private suspend fun replay(book: BookEntity, target: Destination, pending: SyncQueueEntity): Replay {

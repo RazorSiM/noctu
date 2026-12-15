@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -72,6 +73,13 @@ class PreferencesRepositoryTest {
 
         repo.resetDefaults()
         assertEquals(defaults, repo.preferences.first())
+
+        repo.update { it.copy(autoTheme = true, hyphenation = HyphenationMode.OFF) }
+        val autoPrefs = repo.preferences.first()
+        assertTrue(autoPrefs.autoTheme)
+        assertEquals(HyphenationMode.OFF, autoPrefs.hyphenation)
+        assertEquals(ReadingTheme.OLED_WARM, autoPrefs.resolvedTheme(isSystemDark = true))
+        assertEquals(ReadingTheme.SEPIA, autoPrefs.resolvedTheme(isSystemDark = false))
     }
 
     @Test
@@ -92,11 +100,18 @@ class PreferencesRepositoryTest {
                 tapZonePreset = TapZonePreset.LEFT_HANDED,
                 koSyncServerUrl = "https://sync.home.arpa",
                 koSyncAutoJumpRemoteAhead = true,
+                brightnessOverride = 0.18f,
+                statusShowTimeLeft = true,
             )
         }
         val updated = repo.preferences.first()
         assertEquals(TapZonePreset.LEFT_HANDED, updated.tapZonePreset)
         assertEquals("https://sync.home.arpa", updated.koSyncServerUrl)
         assertTrue(updated.koSyncAutoJumpRemoteAhead)
+        assertEquals(0.18f, updated.brightnessOverride!!, 0.001f)
+        assertTrue(updated.statusShowTimeLeft)
+
+        repo.update { it.copy(brightnessOverride = null) }
+        assertNull(repo.preferences.first().brightnessOverride)
     }
 }

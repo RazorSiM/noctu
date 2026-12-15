@@ -17,6 +17,8 @@ data class OpdsBookEntry(
     val coverUrl: String? = null,
     val epubDownloadUrl: String,
     val fileSizeLabel: String? = null,
+    val series: String? = null,
+    val seriesIndex: Float? = null,
 )
 
 data class OpdsFeed(

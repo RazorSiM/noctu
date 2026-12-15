@@ -20,10 +20,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import wtf.raz.noctu.core.db.BookStatus
+import wtf.raz.noctu.core.db.BookmarkEntity
 import wtf.raz.noctu.core.db.NoctuDatabase
 import wtf.raz.noctu.library.BookStorage
 import wtf.raz.noctu.library.LibraryFilter
 import wtf.raz.noctu.library.LibraryRepository
+import wtf.raz.noctu.library.matchesCatalogEntry
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
@@ -421,6 +424,80 @@ class OpdsParserAndDownloadTest {
         assertTrue(result.isFailure)
         val state = downloadManager.downloads.value[entry.epubDownloadUrl] as DownloadState.Failed
         assertTrue(state.message.contains("DRM-encrypted"))
+    }
+
+    @Test
+    fun parsesSeriesMetadataMatchesByCatalogIdAndRefreshesInPlacePreservingProgress() = runBlocking {
+        val atomWithSeries = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom" xmlns:calibre="http://calibre-ebook.com/opds">
+              <title>Series Feed</title>
+              <entry>
+                <id>urn:catalog:book:42</id>
+                <title>Dune</title>
+                <author><name>Frank Herbert</name></author>
+                <calibre:series>Dune Chronicles</calibre:series>
+                <calibre:series_index>1</calibre:series_index>
+                <link rel="http://opds-spec.org/acquisition" href="/dune.epub" type="application/epub+zip"/>
+              </entry>
+            </feed>
+        """.trimIndent()
+        val parsedAtom = OpdsParser.parse(atomWithSeries, "http://opds.example/opds")
+        val entry = parsedAtom.entries.single()
+        assertEquals("Dune Chronicles", entry.series)
+        assertEquals(1.0f, entry.seriesIndex!!, 0.01f)
+
+        val opds2WithSeries = """
+            {
+              "metadata": { "title": "OPDS2 Series" },
+              "publications": [
+                {
+                  "metadata": {
+                    "identifier": "urn:uuid:99",
+                    "title": "Dune Messiah",
+                    "author": "Frank Herbert",
+                    "belongsTo": { "series": { "name": "Dune Chronicles", "position": 2 } }
+                  },
+                  "links": [
+                    { "rel": "http://opds-spec.org/acquisition", "href": "/messiah.epub", "type": "application/epub+zip" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedJson = OpdsParser.parse(opds2WithSeries, "http://opds.example/opds2", "application/opds+json")
+        assertEquals("Dune Chronicles", parsedJson.entries.single().series)
+        assertEquals(2.0f, parsedJson.entries.single().seriesIndex!!, 0.01f)
+
+        val downloadEntry = entry.copy(epubDownloadUrl = server.url("/dune-v1.epub").toString())
+        server.enqueue(epubResponse("Dune"))
+        val downloaded = downloadManager.downloadBook(downloadEntry, catalogId = "cat-1").getOrThrow()
+        assertEquals("cat-1", downloaded.catalogId)
+        assertEquals("urn:catalog:book:42", downloaded.catalogEntryId)
+
+        // Advance progress and add a bookmark, then rename title in catalog entry and refresh in place.
+        db.bookDao().updateProgress(downloaded.id, 1, 42, 0.45f, BookStatus.READING, 999L)
+        db.bookmarkDao().insert(BookmarkEntity("bm1", downloaded.id, 1, 42, "Chapter 1", 999L))
+
+        val renamedEntry = downloadEntry.copy(title = "Dune (Anniversary Edition)")
+        val updatedBook = db.bookDao().getById(downloaded.id)!!
+        assertTrue(updatedBook.matchesCatalogEntry(renamedEntry, "cat-1"))
+
+        server.enqueue(epubResponse("Dune (Anniversary Edition)"))
+        val refreshed = downloadManager.refreshBook(
+            existingBook = updatedBook,
+            downloadUrl = renamedEntry.epubDownloadUrl,
+            entry = renamedEntry,
+            catalogId = "cat-1",
+        ).getOrThrow()
+
+        assertEquals(downloaded.id, refreshed.id)
+        assertEquals("Dune (Anniversary Edition)", refreshed.title)
+        assertEquals(1, refreshed.currentChapterIndex)
+        assertEquals(42, refreshed.currentCharOffset)
+        assertEquals(0.45f, refreshed.progressPercent, 0.001f)
+        assertEquals(BookStatus.READING, refreshed.status)
+        assertEquals(1, db.bookmarkDao().observeForBook(downloaded.id).first().size)
     }
 
     private fun redirect(to: String) = MockResponse().setResponseCode(302).setHeader("Location", to)

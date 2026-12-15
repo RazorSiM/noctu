@@ -210,6 +210,57 @@ class EpubParserTest {
         }
     }
 
+    @Test
+    fun parsesEpub2CalibreSeriesAndEpub3CollectionSeries() {
+        val epub2 = writeZip(
+            "series2.epub",
+            mapOf(
+                "META-INF/container.xml" to "<container><rootfiles><rootfile full-path='content.opf'/></rootfiles></container>",
+                "content.opf" to """
+                    <package version="2.0">
+                      <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                        <dc:title>Foundation and Empire</dc:title>
+                        <meta name="calibre:series" content="Foundation"/>
+                        <meta name="calibre:series_index" content="2.0"/>
+                      </metadata>
+                      <manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest>
+                      <spine><itemref idref="c1"/></spine>
+                    </package>
+                """.trimIndent(),
+                "c1.xhtml" to "<html><body><p>Text</p></body></html>",
+            ),
+        )
+        ZipFileEpubArchive(epub2).use { archive ->
+            val meta = EpubParser.parseBook(archive).metadata
+            assertEquals("Foundation", meta.series)
+            assertEquals(2.0f, meta.seriesIndex!!, 0.01f)
+        }
+
+        val epub3 = writeZip(
+            "series3.epub",
+            mapOf(
+                "META-INF/container.xml" to "<container><rootfiles><rootfile full-path='content.opf'/></rootfiles></container>",
+                "content.opf" to """
+                    <package version="3.0">
+                      <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                        <dc:title>Words of Radiance</dc:title>
+                        <meta property="belongs-to-collection" id="col1">The Stormlight Archive</meta>
+                        <meta refines="#col1" property="group-position">2.5</meta>
+                      </metadata>
+                      <manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest>
+                      <spine><itemref idref="c1"/></spine>
+                    </package>
+                """.trimIndent(),
+                "c1.xhtml" to "<html><body><p>Text</p></body></html>",
+            ),
+        )
+        ZipFileEpubArchive(epub3).use { archive ->
+            val meta = EpubParser.parseBook(archive).metadata
+            assertEquals("The Stormlight Archive", meta.series)
+            assertEquals(2.5f, meta.seriesIndex!!, 0.01f)
+        }
+    }
+
     private fun writeZip(name: String, entries: Map<String, String>): File {
         val file = tempFolder.newFile(name)
         ZipOutputStream(file.outputStream()).use { zos ->

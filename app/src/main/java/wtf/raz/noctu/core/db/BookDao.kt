@@ -79,6 +79,41 @@ interface BookDao {
     @Query("UPDATE books SET lastSyncedAt = :lastSyncedAt, lastSyncDevice = :lastSyncDevice WHERE id = :bookId")
     suspend fun updateSyncMeta(bookId: String, lastSyncedAt: Long, lastSyncDevice: String)
 
+    @Query(
+        """
+        UPDATE books
+        SET fileUri = :fileUri,
+            title = :title,
+            author = :author,
+            coverPath = COALESCE(:coverPath, coverPath),
+            partialMd5 = :partialMd5,
+            filenameHash = :filenameHash,
+            totalCharLength = :totalCharLength,
+            series = COALESCE(:series, series),
+            seriesIndex = COALESCE(:seriesIndex, seriesIndex),
+            catalogId = COALESCE(:catalogId, catalogId),
+            catalogEntryId = COALESCE(:catalogEntryId, catalogEntryId),
+            catalogDownloadUrl = COALESCE(:catalogDownloadUrl, catalogDownloadUrl),
+            hidden = 0
+        WHERE id = :bookId
+        """,
+    )
+    suspend fun updateRefreshedBook(
+        bookId: String,
+        fileUri: String,
+        title: String,
+        author: String,
+        coverPath: String?,
+        partialMd5: String,
+        filenameHash: String,
+        totalCharLength: Long,
+        series: String?,
+        seriesIndex: Float?,
+        catalogId: String?,
+        catalogEntryId: String?,
+        catalogDownloadUrl: String?,
+    )
+
     @Query("DELETE FROM books WHERE id = :bookId")
     suspend fun deleteById(bookId: String)
 }

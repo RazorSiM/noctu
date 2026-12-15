@@ -38,4 +38,9 @@ data class BookEntity(
     @ColumnInfo(defaultValue = "1") val available: Boolean = true,
     @ColumnInfo(defaultValue = "1") val folderLinked: Boolean = true,
     val contentSha256: String? = null,
+    val series: String? = null,
+    val seriesIndex: Float? = null,
+    val catalogId: String? = null,
+    val catalogEntryId: String? = null,
+    val catalogDownloadUrl: String? = null,
 )

@@ -1,13 +1,16 @@
 package wtf.raz.noctu.ui.reader
 
 import android.graphics.Paint
+import android.graphics.RectF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
@@ -34,6 +37,7 @@ fun ReaderPageCanvas(
     imageBitmaps: Map<String, ImageBitmap>,
     dimImages: Boolean,
     modifier: Modifier = Modifier,
+    highlightedWordBounds: RectF? = null,
 ) {
     val colors = NoctuTheme.colors
     val dimFilter = remember(dimImages) {
@@ -130,6 +134,19 @@ fun ReaderPageCanvas(
                     )
                 }
             }
+        }
+
+        if (highlightedWordBounds != null) {
+            val pad = 3.dp.toPx()
+            drawRoundRect(
+                color = colors.accent.copy(alpha = 0.24f),
+                topLeft = Offset(highlightedWordBounds.left - pad, highlightedWordBounds.top - pad / 2f),
+                size = Size(
+                    (highlightedWordBounds.width() + pad * 2f).coerceAtLeast(1f),
+                    (highlightedWordBounds.height() + pad).coerceAtLeast(1f),
+                ),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            )
         }
     }
 }

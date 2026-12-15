@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -486,6 +487,18 @@ fun FullscreenImageViewer(
             .fillMaxSize()
             .background(Color.Black)
             .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (scale > 1.05f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2.5f
+                        }
+                    },
+                )
+            }
+            .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     val nextScale = (scale * zoom).coerceIn(1f, 4f)
                     scale = nextScale
@@ -507,6 +520,24 @@ fun FullscreenImageViewer(
                         translationY = offset.y,
                     ),
             )
+        }
+        if (viewer.alt.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            ) {
+                Text(
+                    text = viewer.alt,
+                    style = NoctuTheme.typography.uiSmall,
+                    color = OledWarmColors.ink,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -632,5 +663,81 @@ fun SyncNoticeBanner(
             tint = colors.inkMuted,
             modifier = Modifier.size(16.dp),
         )
+    }
+}
+
+/** Compact OLED popup card for long-pressed word lookup, copy, and in-book search. */
+@Composable
+fun WordLookupCard(
+    word: String,
+    onLookup: () -> Unit,
+    onCopy: () -> Unit,
+    onSearchInBook: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NoctuTheme.colors
+    val typography = NoctuTheme.typography
+    val shape = RoundedCornerShape(NoctuDimens.radiusMd)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = NoctuDimens.space4)
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.border, shape)
+            .consumeClicks()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = word,
+                style = typography.sheetTitle.copy(fontSize = 18.sp),
+                color = colors.inkStrong,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
+            Icon(
+                imageVector = NoctuIcons.Close,
+                contentDescription = "Close word lookup",
+                tint = colors.inkMuted,
+                modifier = Modifier
+                    .size(16.dp)
+                    .clickable(onClick = onDismiss),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NoctuButton(
+                label = "Define",
+                onClick = onLookup,
+                tone = ButtonTone.PRIMARY,
+                size = ButtonSize.SM,
+                modifier = Modifier.weight(1f),
+            )
+            NoctuButton(
+                label = "Copy",
+                onClick = onCopy,
+                tone = ButtonTone.SECONDARY,
+                size = ButtonSize.SM,
+                modifier = Modifier.weight(1f),
+            )
+            NoctuButton(
+                label = "Search",
+                onClick = onSearchInBook,
+                tone = ButtonTone.SECONDARY,
+                size = ButtonSize.SM,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }

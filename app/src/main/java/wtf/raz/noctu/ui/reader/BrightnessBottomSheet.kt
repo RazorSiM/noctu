@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import wtf.raz.noctu.AppContainer
 import wtf.raz.noctu.core.prefs.LayoutPreferences
+import wtf.raz.noctu.core.prefs.resolvedTheme
 import wtf.raz.noctu.ui.components.NoctuIcons
 import wtf.raz.noctu.ui.components.ToggleRow
 import wtf.raz.noctu.ui.components.consumeClicks
@@ -59,6 +61,7 @@ fun BrightnessBottomSheet(
     val colors = NoctuTheme.colors
     val typography = NoctuTheme.typography
     val scope = rememberCoroutineScope()
+    val effectiveTheme = prefs.resolvedTheme(isSystemInDarkTheme())
     val clamped = brightnessLevel.coerceIn(0.01f, 1f)
     val isExtraDim = !matchSystemBrightness && clamped <= 0.35f
     val pct = (clamped * 100f).roundToInt()
@@ -102,11 +105,13 @@ fun BrightnessBottomSheet(
                 NightDaySegItem(
                     label = "Night",
                     icon = NoctuIcons.Moon,
-                    active = prefs.theme.isDark,
+                    active = effectiveTheme.isDark,
                     onClick = {
-                        if (!prefs.theme.isDark) {
+                        if (!effectiveTheme.isDark || prefs.autoTheme) {
                             scope.launch {
-                                container.layoutPreferences.update { it.copy(theme = it.lastDarkTheme) }
+                                container.layoutPreferences.update {
+                                    it.copy(autoTheme = false, theme = it.lastDarkTheme)
+                                }
                             }
                         }
                     },
@@ -114,11 +119,13 @@ fun BrightnessBottomSheet(
                 NightDaySegItem(
                     label = "Day",
                     icon = NoctuIcons.Sun,
-                    active = !prefs.theme.isDark,
+                    active = !effectiveTheme.isDark,
                     onClick = {
-                        if (prefs.theme.isDark) {
+                        if (effectiveTheme.isDark || prefs.autoTheme) {
                             scope.launch {
-                                container.layoutPreferences.update { it.copy(theme = it.lastLightTheme) }
+                                container.layoutPreferences.update {
+                                    it.copy(autoTheme = false, theme = it.lastLightTheme)
+                                }
                             }
                         }
                     },
@@ -236,6 +243,17 @@ fun BrightnessBottomSheet(
             subtitle = "Follow device auto-brightness above Extra-Dim",
             checked = matchSystemBrightness,
             onCheckedChange = onMatchSystemChange,
+            showDivider = true,
+        )
+        ToggleRow(
+            title = "Auto theme",
+            subtitle = "Follow system dark mode",
+            checked = prefs.autoTheme,
+            onCheckedChange = { checked ->
+                scope.launch {
+                    container.layoutPreferences.update { it.copy(autoTheme = checked) }
+                }
+            },
             showDivider = true,
         )
 

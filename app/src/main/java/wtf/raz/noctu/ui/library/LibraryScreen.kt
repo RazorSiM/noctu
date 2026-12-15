@@ -62,6 +62,7 @@ import wtf.raz.noctu.core.db.BookSourceType
 import wtf.raz.noctu.core.db.BookStatus
 import wtf.raz.noctu.core.prefs.AppPreferences
 import wtf.raz.noctu.core.util.formatRelativeAge
+import wtf.raz.noctu.core.util.formatSeriesBadge
 import wtf.raz.noctu.library.LibraryCounts
 import wtf.raz.noctu.library.LibraryFilter
 import wtf.raz.noctu.library.LibrarySort
@@ -433,9 +434,14 @@ fun LibraryScreen(
                         }
                         val meta = if (book.available) buildBookMeta(book) else "Unavailable"
 
+                        val authorDisplay = listOfNotNull(
+                            book.author,
+                            formatSeriesBadge(book.series, book.seriesIndex),
+                        ).joinToString("  ·  ")
+
                         BookRow(
                             title = book.title,
-                            author = book.author,
+                            author = authorDisplay,
                             progressLabel = progressText,
                             meta = meta,
                             progressFraction = if (book.status == BookStatus.FINISHED) 1f else book.progressPercent,
@@ -509,26 +515,66 @@ fun LibraryScreen(
             onDismiss = { activeBookForSheet = null },
             onToggleFinished = {
                 scope.launch {
-                    container.libraryRepository.setBookFinished(
-                        target,
-                        finished = target.status != BookStatus.FINISHED,
-                    )
+                    val finished = target.status != BookStatus.FINISHED
+                    container.libraryRepository.setBookFinished(target, finished = finished)
+                    if (syncConfigured) {
+                        launch {
+                            container.koSyncCoordinator.pushBookStatus(target, finished = finished)
+                        }
+                    }
                     activeBookForSheet = null
                 }
             },
-            onSyncNow = if (onManualSync != null && syncConfigured) {
+            onSyncNow = if (syncConfigured) {
                 {
                     activeBookForSheet = null
                     scope.launch {
                         isSyncing = true
                         try {
-                            onManualSync()
+                            container.koSyncCoordinator.syncSingleBook(target.id)
+                                .onFailure { errorMessage = "Sync failed. Check your connection." }
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (_: Exception) {
                             errorMessage = "Sync failed. Check your connection."
                         } finally {
                             isSyncing = false
+                        }
+                    }
+                }
+            } else {
+                null
+            },
+            onRefreshFromCatalog = if (target.sourceType == BookSourceType.MANAGED &&
+                !target.catalogId.isNullOrBlank() &&
+                !target.catalogDownloadUrl.isNullOrBlank()
+            ) {
+                {
+                    activeBookForSheet = null
+                    scope.launch {
+                        val catalog = withContext(Dispatchers.IO) {
+                            container.database.catalogDao().getById(target.catalogId)
+                        }
+                        if (catalog == null) {
+                            errorMessage = "Catalog no longer configured."
+                            return@launch
+                        }
+                        val auth = if (catalog.hasAuth) {
+                            withContext(Dispatchers.IO) {
+                                val user = container.secretStore.getSecret("catalog_user_${catalog.id}")
+                                val pass = container.secretStore.getSecret("catalog_pass_${catalog.id}").orEmpty()
+                                wtf.raz.noctu.opds.CatalogAuth(catalog.baseUrl, user, pass)
+                            }
+                        } else {
+                            wtf.raz.noctu.opds.CatalogAuth(catalog.baseUrl)
+                        }
+                        container.opdsDownloadManager.refreshBook(
+                            existingBook = target,
+                            downloadUrl = target.catalogDownloadUrl,
+                            basicAuth = auth,
+                            catalogId = catalog.id,
+                        ).onFailure {
+                            errorMessage = it.message ?: "Could not refresh EPUB from catalog."
                         }
                     }
                 }
@@ -642,6 +688,7 @@ private fun BookActionsSheet(
     onDismiss: () -> Unit,
     onToggleFinished: () -> Unit,
     onSyncNow: (() -> Unit)?,
+    onRefreshFromCatalog: (() -> Unit)? = null,
     onDelete: (deleteUnderlyingLinkedFile: Boolean) -> Unit,
 ) {
     val colors = NoctuTheme.colors
@@ -714,6 +761,15 @@ private fun BookActionsSheet(
                 label = "Sync progress now",
                 trailing = book.lastSyncedAt?.let { "Last synced ${formatRelativeAge(it)}" },
                 onClick = onSyncNow,
+            )
+            HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
+        }
+
+        if (onRefreshFromCatalog != null) {
+            SheetActionRow(
+                icon = NoctuIcons.RefreshSync,
+                label = "Refresh EPUB from catalog",
+                onClick = onRefreshFromCatalog,
             )
             HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
         }

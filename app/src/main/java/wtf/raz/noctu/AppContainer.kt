@@ -64,7 +64,12 @@ class AppContainer(
     }
 
     val opdsDownloadManager: OpdsDownloadManager by lazy {
-        OpdsDownloadManager(httpClient, bookStorage, libraryRepository)
+        OpdsDownloadManager(
+            httpClient = httpClient,
+            bookStorage = bookStorage,
+            libraryRepository = libraryRepository,
+            onBookRefreshed = { bookId -> chapterPageCache.clearForBook(bookId) },
+        )
     }
 
     val koSyncClient: KoSyncClient by lazy {
@@ -79,6 +84,7 @@ class AppContainer(
             secretStore = secretStore,
             client = koSyncClient,
             bookMutex = bookSyncMutex,
+            bookStorage = bookStorage,
         )
     }
 }

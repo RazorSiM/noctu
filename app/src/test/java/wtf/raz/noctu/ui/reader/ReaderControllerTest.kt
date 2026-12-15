@@ -1,5 +1,6 @@
 package wtf.raz.noctu.ui.reader
 
+import android.graphics.RectF
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -199,6 +200,13 @@ class ReaderControllerTest {
             withTimeout(10_000) {
                 val reopened = reader2.state.first { it.currentPage != null }
                 assertTrue("fig.png" in reopened.imageBitmaps)
+
+                reader2.openWordLookup("Ishmael", RectF(10f, 10f, 80f, 30f))
+                val withLookup = reader2.state.first { it.wordLookup != null }
+                assertEquals("Ishmael", withLookup.wordLookup?.word)
+                reader2.dismissWordLookup()
+                val afterDismiss = reader2.state.first { it.wordLookup == null }
+                assertEquals(null, afterDismiss.wordLookup)
             }
         } finally {
             reader2.close()

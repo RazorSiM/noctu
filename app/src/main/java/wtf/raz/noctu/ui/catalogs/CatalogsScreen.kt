@@ -64,9 +64,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import wtf.raz.noctu.AppContainer
 import wtf.raz.noctu.core.async.HttpFailure
 import wtf.raz.noctu.core.db.BookEntity
+import wtf.raz.noctu.core.db.BookSourceType
 import wtf.raz.noctu.core.db.CatalogEntity
+import wtf.raz.noctu.core.util.formatSeriesBadge
 import wtf.raz.noctu.library.LibraryFilter
-import wtf.raz.noctu.library.matchesCatalogBook
+import wtf.raz.noctu.library.matchesCatalogEntry
 import wtf.raz.noctu.opds.CatalogAuth
 import wtf.raz.noctu.opds.DownloadState
 import wtf.raz.noctu.opds.OpdsBookEntry
@@ -529,18 +531,19 @@ fun CatalogsScreen(
                                         feed.entries,
                                         key = { idx, entry -> "${entry.id}|${entry.epubDownloadUrl}|$idx" },
                                     ) { _, entry ->
-                                        val matchingBook = findMatchingBookInLibrary(entry, libraryBooks)
+                                        val matchingBook = findMatchingBookInLibrary(entry, libraryBooks, activeCatalog?.id)
                                         val dlState = downloadStates[entry.epubDownloadUrl]
                                         val completedBookId = (dlState as? DownloadState.Completed)
                                             ?.bookId
                                             ?.takeIf { id -> libraryBooks.any { it.id == id } }
                                         val rowAction = when {
-                                            matchingBook != null -> CatalogRowAction.Open
                                             dlState is DownloadState.Downloading -> CatalogRowAction.Downloading(dlState.percent)
+                                            matchingBook != null -> CatalogRowAction.Open
                                             completedBookId != null -> CatalogRowAction.Open
                                             else -> CatalogRowAction.Download
                                         }
                                         val metaLine = listOfNotNull(
+                                            formatSeriesBadge(entry.series, entry.seriesIndex),
                                             entry.published?.take(4),
                                             entry.fileSizeLabel,
                                         ).joinToString("   ")
@@ -567,7 +570,7 @@ fun CatalogsScreen(
                                                 } else {
                                                     scope.launch {
                                                         val auth = readCatalogAuth(container, activeCatalog)
-                                                        container.opdsDownloadManager.downloadBook(entry, auth)
+                                                        container.opdsDownloadManager.downloadBook(entry, auth, activeCatalog.id)
                                                     }
                                                 }
                                             },
@@ -611,7 +614,7 @@ fun CatalogsScreen(
 
         // Book Detail Sheet
         selectedEntry?.let { entry ->
-            val matchingBook = findMatchingBookInLibrary(entry, libraryBooks)
+            val matchingBook = findMatchingBookInLibrary(entry, libraryBooks, activeCatalog?.id)
             val dlState = downloadStates[entry.epubDownloadUrl]
             val completedBookId = (dlState as? DownloadState.Completed)
                 ?.bookId
@@ -646,9 +649,28 @@ fun CatalogsScreen(
                         } else if (activeCatalog != null) {
                             scope.launch {
                                 val auth = readCatalogAuth(container, activeCatalog)
-                                container.opdsDownloadManager.downloadBook(entry, auth)
+                                container.opdsDownloadManager.downloadBook(entry, auth, activeCatalog.id)
                             }
                         }
+                    },
+                    onRefresh = if (matchingBook != null &&
+                        matchingBook.sourceType == BookSourceType.MANAGED &&
+                        activeCatalog != null
+                    ) {
+                        {
+                            scope.launch {
+                                val auth = readCatalogAuth(container, activeCatalog)
+                                container.opdsDownloadManager.refreshBook(
+                                    existingBook = matchingBook,
+                                    downloadUrl = entry.epubDownloadUrl,
+                                    entry = entry,
+                                    basicAuth = auth,
+                                    catalogId = activeCatalog.id,
+                                )
+                            }
+                        }
+                    } else {
+                        null
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -751,6 +773,7 @@ private fun BookDetailSheet(
     matchingBook: BookEntity?,
     downloadState: DownloadState?,
     onAction: () -> Unit,
+    onRefresh: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = NoctuTheme.colors
@@ -811,6 +834,7 @@ private fun BookDetailSheet(
                     color = colors.inkMuted,
                 )
                 val metaLine = listOfNotNull(
+                    formatSeriesBadge(entry.series, entry.seriesIndex),
                     entry.published?.take(4),
                     entry.fileSizeLabel,
                     entry.language?.uppercase(),
@@ -866,6 +890,15 @@ private fun BookDetailSheet(
             enabled = downloadState !is DownloadState.Downloading,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (onRefresh != null && downloadState !is DownloadState.Downloading) {
+            NoctuButton(
+                label = "Refresh EPUB",
+                onClick = onRefresh,
+                tone = ButtonTone.SECONDARY,
+                size = ButtonSize.MD,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -994,8 +1027,11 @@ private fun AddCatalogSheet(
     }
 }
 
-private fun findMatchingBookInLibrary(entry: OpdsBookEntry, books: List<BookEntity>): BookEntity? =
-    books.firstOrNull { it.matchesCatalogBook(entry.title, entry.author) }
+private fun findMatchingBookInLibrary(
+    entry: OpdsBookEntry,
+    books: List<BookEntity>,
+    catalogId: String? = null,
+): BookEntity? = books.firstOrNull { it.matchesCatalogEntry(entry, catalogId) }
 
 private suspend fun readCatalogAuth(container: AppContainer, catalog: CatalogEntity): CatalogAuth {
     if (!catalog.hasAuth) return CatalogAuth(catalog.baseUrl)

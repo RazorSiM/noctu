@@ -28,6 +28,8 @@ data class ImportedEpubMetadata(
     val filenameHash: String,
     val totalCharLength: Long,
     val contentSha256: String? = null,
+    val series: String? = null,
+    val seriesIndex: Float? = null,
 )
 
 /** Manages app-owned EPUB storage, extracted cover thumbnails, custom fonts, and SAF archive caching. */
@@ -121,6 +123,8 @@ class BookStorage(
             partialMd5 = partialMd5,
             filenameHash = filenameHash,
             totalCharLength = summary.totalChars,
+            series = meta.series,
+            seriesIndex = meta.seriesIndex,
         )
     }
 
@@ -144,6 +148,8 @@ class BookStorage(
                 filenameHash = KoSyncHasher.filenameMd5(displayName),
                 totalCharLength = summary.totalChars,
                 contentSha256 = sha256File(tmp),
+                series = meta.series,
+                seriesIndex = meta.seriesIndex,
             )
         } finally {
             tmp.delete()
