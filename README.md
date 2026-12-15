@@ -88,6 +88,9 @@ To build minified release artifacts locally:
   - `ANDROID_KEY_PASSWORD`
 
   If these secrets are not set, the release workflow still runs and attaches `-unsigned.apk` and `-unsigned.aab` artifacts.
+- **Google Play Deployment** (`.github/workflows/deploy-play.yml`): Manual workflow (**Actions → Deploy to Google Play → Run workflow**) that builds and uploads the signed `.aab` + R8 `mapping.txt` to Google Play.
+  - Defaults to the latest GitHub Release tag, `alpha` track, and `completed` status (all selectable at dispatch time).
+  - Requires `PLAY_SERVICE_ACCOUNT_JSON` (Google Play service account JSON key) plus the release signing secrets above.
 
 ## License
 
